@@ -329,7 +329,7 @@ function Draw {
 # This window stays small: it runs the watchdog and cache saves; closing the cockpit doesn't stop anything.
 function Open-Cockpit {
     $ps = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSScriptRoot\console.ps1`"")
-    if (Get-Command wt -ErrorAction SilentlyContinue) { Start-Process wt -ArgumentList (@("-w", "new", "--size", "150,46", "--title", "`"CHAOS CORE`"", "powershell") + $ps) }
+    if (Get-Command wt -ErrorAction SilentlyContinue) { Start-Process wt -ArgumentList (@("-w", "new", "--title", "`"CHAOS CORE`"", "powershell") + $ps) }
     else { Start-Process powershell -ArgumentList $ps }
 }
 function Stop-Cockpit {   # close cockpit windows of this install when everything stops
