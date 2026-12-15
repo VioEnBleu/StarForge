@@ -322,26 +322,30 @@ function Draw {
         if ($i -lt $events.Count) { $e = $events[$i]; W ($top + 1 + $i) ("  {0}  {1}" -f $e[0], $e[1]) $e[2] } else { W ($top + 1 + $i) "" }
     }
     W ($top + 8) ("  " + ("─" * 70)) "DarkGray"
-    W ($top + 9) "  [C] cockpit window   [W] open chat   [L] logs   [Q] stop everything" "Cyan"
+    W ($top + 9) "  [C] cockpit   [W] open chat   [L] logs   [Q] stop everything" "Cyan"
 }
 
-# The live view is the CHAOS CORE cockpit in its own window (Windows Terminal when available).
-# This window stays small: it runs the watchdog and cache saves; closing the cockpit doesn't stop anything.
-function Open-Cockpit {
-    $ps = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSScriptRoot\console.ps1`"")
-    if (Get-Command wt -ErrorAction SilentlyContinue) { Start-Process wt -ArgumentList (@("-w", "new", "--title", "`"CHAOS CORE`"", "powershell") + $ps) }
-    else { Start-Process powershell -ArgumentList $ps }
+# The live view is the CHAOS CORE cockpit, right in this window (it replaces the text view).
+# This script keeps running silently behind it: watchdog, cache saves. Q in the cockpit stops everything.
+# If the cockpit can't start, the text view below takes over and C retries.
+$cockpit = $null; $cockpitAt = Get-Date; $cockpitErr = Join-Path $LogDir "cockpit-error.log"
+function Start-Cockpit {
+    $py = Join-Path $ConsoleVenv "Scripts\python.exe"
+    if (-not (Test-Venv $ConsoleVenv "textual")) { Note "cockpit not installed - Install.bat > 4 (Update) adds it" "Yellow"; return $null }
+    $env:PYTHONIOENCODING = "utf-8"
+    if ([Console]::WindowWidth -lt 140) { cmd /c "mode con: cols=150 lines=46" 2>$null | Out-Null }   # room for the big logo
+    Clear-Host
+    $script:cockpitAt = Get-Date
+    return Start-Process -FilePath $py -NoNewWindow -PassThru -RedirectStandardError $cockpitErr -ArgumentList (Q @(
+        (Join-Path $AppDir "console\starforge_console.py"), "--name", $ModelName, "--gpu", $GpuName, "--backend", $Backend,
+        "--log", $serverLog, "--url", "http://127.0.0.1:$LlamaPort", "--webui", "http://127.0.0.1:$WebUIPort"))
 }
-function Stop-Cockpit {   # close cockpit windows of this install when everything stops
-    Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -match [regex]::Escape((Join-Path $AppDir "console\starforge_console.py")) } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-}
+function Stop-Cockpit { if ($cockpit -and -not $cockpit.HasExited) { Stop-Process -Id $cockpit.Id -Force -ErrorAction SilentlyContinue } }
 
 Note "$ModelName is online" "Green"
-$compact = ($Dashboard -ne "simple")
-if ($compact) { Open-Cockpit; Note "cockpit opened in its own window ([C] reopens it)" "Cyan" }
-Clear-Host
+$compact = $false
+if ($Dashboard -ne "simple") { $cockpit = Start-Cockpit }
+if (-not $cockpit) { Clear-Host }
 try { [Console]::CursorVisible = $false } catch {}
 $lastSavedTask = $null; $tick = 0; $restartTimes = @(); $lastWidth = [Console]::WindowWidth
 Sample-Memory
@@ -349,16 +353,27 @@ try {
     while ($true) {
         foreach ($l in (Read-New $serverLog)) { Parse-Server $l }
         foreach ($l in (Read-New $webuiLog))  { Parse-WebUI $l }
-        if ([Console]::WindowWidth -ne $lastWidth) { Clear-Host; $lastWidth = [Console]::WindowWidth }
-        Draw
-
         $quit = $false
-        while ([Console]::KeyAvailable) {
+        if ($cockpit -and $cockpit.HasExited) {
+            if (((Get-Date) - $cockpitAt).TotalSeconds -lt 15) {
+                # it crashed at start: show why and keep running with the text view
+                $cockpit = $null; Clear-Host
+                $why = @(Get-Content $cockpitErr -ErrorAction SilentlyContinue | Where-Object { $_.Trim() }) | Select-Object -Last 1
+                Note ("cockpit couldn't start: " + $(if ($why) { $why.Trim() } else { "no details" })) "Yellow"
+                Note "details: data\logs\cockpit-error.log  ·  C retries" "DarkGray"
+            } else { $quit = $true }                       # Q in the cockpit = stop everything
+        }
+        if (-not $cockpit) {
+            if ([Console]::WindowWidth -ne $lastWidth) { Clear-Host; $lastWidth = [Console]::WindowWidth }
+            Draw
+        }
+
+        while (-not $cockpit -and [Console]::KeyAvailable) {
             switch ([Console]::ReadKey($true).Key) {
                 "Q" { $quit = $true }
                 "W" { Start-Process "http://127.0.0.1:$WebUIPort" }
                 "L" { Start-Process explorer.exe $LogDir }
-                "C" { Open-Cockpit }
+                "C" { $script:cockpit = Start-Cockpit }
             }
         }
         if ($quit) { break }
@@ -367,17 +382,21 @@ try {
         # crash watchdog: restart the model (max 5 per hour) so unattended runs keep going
         if ($srv.HasExited) {
             $restartTimes = @($restartTimes | Where-Object { $_ -gt (Get-Date).AddHours(-1) })
-            if (-not $AutoRestart -or $restartTimes.Count -ge 5) { Note "the model stopped and won't be restarted (see data\logs)" "Red"; Draw; Read-Host | Out-Null; break }
+            if (-not $AutoRestart -or $restartTimes.Count -ge 5) {
+                if ($cockpit) { $AutoRestart = $false; Start-Sleep 2; continue }   # the cockpit shows "reactor offline"; Q there stops everything
+                Note "the model stopped and won't be restarted (see data\logs)" "Red"; Draw; Read-Host | Out-Null; break }
             $restartTimes += (Get-Date); $st.Restarts++
             $crash = Join-Path $LogDir ("llama-server.crash-" + (Get-Date -Format "HH-mm-ss") + ".log")
             Copy-Item $serverLog $crash -ErrorAction SilentlyContinue
-            Note "the model crashed - restarting (log kept: $(Split-Path $crash -Leaf))" "Yellow"; Draw
+            Note "the model crashed - restarting (log kept: $(Split-Path $crash -Leaf))" "Yellow"; if (-not $cockpit) { Draw }
             $srv = Start-Model -NoMtp:($mtpArgs.Count -eq 0) -Quiet
-            if (-not $srv) { Note "restart failed - see data\logs\llama-server.log" "Red"; Draw; Read-Host | Out-Null; break }
+            if (-not $srv) {
+                if ($cockpit) { $AutoRestart = $false; $srv = [pscustomobject]@{ HasExited = $true }; continue }
+                Note "restart failed - see data\logs\llama-server.log" "Red"; Draw; Read-Host | Out-Null; break }
             Note "model back online" "Green"; Restore-Kv
             continue
         }
-        if (-not $compact -and $tick % 15 -eq 0) { Sample-Memory }
+        if (-not $cockpit -and $tick % 15 -eq 0) { Sample-Memory }
         # every ~20 s: if the model is idle and did something new, save its state to disk
         if ($useKv -and $tick % 28 -eq 0) {
             try {
@@ -390,11 +409,12 @@ try {
     }
 }
 finally {
-    try { [Console]::CursorVisible = $true; [Console]::SetCursorPosition(0, 21) } catch {}
+    $wasCockpit = [bool]$cockpit
+    Stop-Cockpit
+    try { [Console]::CursorVisible = $true; if ($wasCockpit) { Clear-Host } else { [Console]::SetCursorPosition(0, 21) } } catch {}
     Write-Host "`n  Stopping... (saving the conversation cache)" -ForegroundColor DarkGray
     if ($srv -and -not $srv.HasExited) { [void](Save-Kv) }
     foreach ($p in $srv, $webui, $mcpo) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
-    Stop-Cockpit
     if ($KeepAwake) { try { [void][Win32.Power]::SetThreadExecutionState([uint32]2147483648) } catch {} }
     Write-Host "  Stopped. You can close this window." -ForegroundColor Green
 }
