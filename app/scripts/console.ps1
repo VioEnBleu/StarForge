@@ -17,10 +17,16 @@ if (-not (Test-Venv $ConsoleVenv "textual")) {
 }
 $env:PYTHONIOENCODING = "utf-8"
 Add-Content (Join-Path $LogDir "starforge.log") "$(Get-Date -Format s) cockpit window starting"
-& $py (Join-Path $AppDir "console\starforge_console.py") --name $ModelName --gpu $GpuName --backend $Backend `
-    --log (Join-Path $LogDir "llama-server.log") --url "http://127.0.0.1:$LlamaPort" --webui "http://127.0.0.1:$WebUIPort" @args
-if ($LASTEXITCODE -ne 0) {
-    Add-Content (Join-Path $LogDir "starforge.log") "$(Get-Date -Format s) cockpit exited with code $LASTEXITCODE"
-    Write-Host "`nThe cockpit stopped with an error (see data\logs\cockpit-error.log). Press Enter to close." -ForegroundColor Yellow
+# errors (Python tracebacks) go to data\logs\cockpit-error.log; the screen stays the cockpit's
+$errFile = Join-Path $LogDir "cockpit-error.log"
+$cargs = @((Join-Path $AppDir "console\starforge_console.py"), "--name", $ModelName, "--gpu", $GpuName, "--backend", $Backend,
+           "--log", (Join-Path $LogDir "llama-server.log"), "--url", "http://127.0.0.1:$LlamaPort", "--webui", "http://127.0.0.1:$WebUIPort") + @($args)
+$cargs = @($cargs | ForEach-Object { $v = "$_"; if ($v -match '\s') { '"' + $v + '"' } else { $v } })
+$p = Start-Process -FilePath $py -ArgumentList $cargs -NoNewWindow -Wait -PassThru -RedirectStandardError $errFile
+if ($p.ExitCode -ne 0) {
+    Add-Content (Join-Path $LogDir "starforge.log") "$(Get-Date -Format s) cockpit exited with code $($p.ExitCode)"
+    Write-Host ""
+    Get-Content $errFile -Tail 25 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
+    Write-Host "`nThe cockpit stopped with an error (saved in data\logs\cockpit-error.log). Press Enter to close." -ForegroundColor Yellow
     Read-Host | Out-Null
 }
