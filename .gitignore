@@ -1,0 +1,10 @@
+# everything downloaded or generated on each PC
+/data/
+/config.ps1
+/config.ps1.bak
+/workspace/*
+!/workspace/README.md
+
+*.log
+__pycache__/
+*.pyc

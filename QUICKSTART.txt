@@ -1,0 +1,29 @@
+STARFORGE - QUICK START  (any Windows 10/11 PC)
+================================================
+
+0. Update your graphics card driver (NVIDIA app / AMD Adrenalin / Intel Arc).
+   No graphics card? It still works, just slower.
+
+1. Right-click the zip > Properties > tick "Unblock" > OK.
+   Extract it somewhere simple, like D:\Starforge
+   (not on a Desktop synced with OneDrive, no accents in the path).
+
+2. Double-click Install.bat and press 1 (Core).
+   It looks at your PC, picks the AI size that fits, and downloads everything.
+   Needs 20-60 GB free depending on your PC. Takes a while: let it run.
+   Download stopped? Press 1 again, it continues where it left off.
+
+3. Double-click Start.bat
+   Your browser opens by itself at http://127.0.0.1:3000
+   Keep that window open while you use it: it shows what the AI is doing.
+   Press Q (or close the window) to stop.
+
+4. Create an account. It only exists on your PC: any email works (me@home.local),
+   but remember the password.
+
+5. Chat.
+
+That's it. Really.
+
+Problem? Double-click Doctor.bat, it tells you what to do.
+More: README.md (what each step does) and docs\ADVANCED.md.

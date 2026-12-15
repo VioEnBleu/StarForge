@@ -1,0 +1,39 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "starforge": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Starforge (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:__PORT__/v1",
+        "apiKey": "sk-local",
+        "timeout": 3600000,
+        "chunkTimeout": 3600000
+      },
+      "models": {
+        "qwen4-uncensored": {
+          "name": "Qwen4 35B-A3B uncensored",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": __CTX__,
+            "output": __OUT__
+          }
+        }
+      }
+    }
+  },
+  "model": "starforge/qwen4-uncensored",
+  "small_model": "starforge/qwen4-uncensored",
+  "compaction": {
+    "auto": true
+  },
+  "autoupdate": false,
+  "mcp": {
+    "context7": {
+      "type": "remote",
+      "url": "https://mcp.context7.com/mcp",
+      "enabled": true
+    }
+  }
+}
