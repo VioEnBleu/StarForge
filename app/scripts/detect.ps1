@@ -145,7 +145,7 @@ $content = @"
 # --- Long runs ---
 `$KeepAwake   = `$true         # keep the PC awake while Start.bat runs
 `$AutoRestart = `$true         # restart the model by itself if it crashes (max 5 per hour)
-`$Dashboard   = "$($keep.Dash)"     # Start window view: cockpit (full-screen console) | simple
+`$Dashboard   = "$($keep.Dash)"     # cockpit = CHAOS CORE live window opens at start | simple = text dashboard only
 `$DropOldThinking = `$false    # `$true strips old "thinking" from prompts: saves room but forces big re-reads
 
 # --- Folders the AI may read AND write (Install > Folders edits these) ---
