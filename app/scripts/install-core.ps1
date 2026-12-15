@@ -188,7 +188,15 @@ if (-not (Test-Venv $WebUIVenv "open_webui")) {
     if ($LASTEXITCODE -ne 0) { Warn "Update failed - the installed version is kept. Try again later." } else { Ok "Open WebUI up to date" }
 }
 
-# ---------- 6. Coding agent (OpenCode) config + skills ----------
+# ---------- 6. Cockpit (the live view in the Start window) ----------
+Step "Cockpit (live console)"
+$cpy = Join-Path $ConsoleVenv "Scripts\python.exe"
+if ((Test-Path $ConsoleVenv) -and -not (Test-Venv $ConsoleVenv)) { Rename-Item $ConsoleVenv "$ConsoleVenv-broken-$(Get-Date -Format yyyyMMdd-HHmmss)" }
+if (-not (Test-Path $cpy)) { & $uv venv --python 3.11 $ConsoleVenv }
+& $uv pip install --python $cpy -U textual psutil httpx
+if ($LASTEXITCODE -eq 0) { Ok "cockpit ready" } else { Warn "cockpit install failed - Start.bat will use the simple view. Try Install > Update later." }
+
+# ---------- 7. Coding agent (OpenCode) config + skills ----------
 Step "Coding agent settings + skills"
 $ocDir  = Join-Path $env:USERPROFILE ".config\opencode"
 $ocFile = Join-Path $ocDir "opencode.json"

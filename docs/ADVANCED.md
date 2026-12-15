@@ -29,6 +29,7 @@ Edit with Notepad, then restart Start.bat. The most useful ones:
 | `$UBatch`, `$KvType`, `$UseMTP` | speed settings – let **Install → 5 (Tune)** pick them |
 | `$CacheRamMB` | RAM that keeps recent conversations ready (no full re-read when switching chats) |
 | `$KeepAwake`, `$AutoRestart` | for long unattended runs (see below) |
+| `$Dashboard` | Start window view: `cockpit` (full-screen console) or `simple` (lightweight text dashboard) |
 | `$AllowedFolders`, `$ProjectRoots` | folders the files tool may use – easier with **Install → 6 (Folders)** |
 
 Install → 7 (Hardware) rewrites the hardware part but keeps your name, folders and tuned values.

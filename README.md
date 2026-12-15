@@ -70,9 +70,9 @@ Double-click **Start.bat**:
 
 - It loads the model into your graphics card and RAM (1–2 minutes, slower from a hard disk),
 - starts the chat page, then **opens your browser** at `http://127.0.0.1:3000` by itself,
-- and turns into a **live dashboard**: whether the AI is reading or writing, its speed, how full the conversation is, memory use, and recent events.
+- and turns into the **cockpit**: a live console showing whether the AI is reading or writing, its speed, how full the conversation is, memory and graphics card use, and a log of what happens.
 
-**Keep this window open** while you use the AI. Press **Q** (or close it) to stop everything and free the memory, especially before playing games. Other keys: **W** opens the chat, **C** opens the full-screen cockpit, **L** opens the logs.
+**Keep this window open** while you use the AI. Press **Q** (or close the window) to stop everything and free the memory, especially before playing games. In the cockpit, **W** opens the chat and **F** opens the logs folder.
 
 ## Step 4 – Create your account (local only)
 

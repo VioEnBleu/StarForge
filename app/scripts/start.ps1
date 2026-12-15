@@ -68,16 +68,32 @@ $webuiLog  = Join-Path $LogDir "openwebui.out.log"
 # ---------- model server ----------
 $events = New-Object System.Collections.Generic.List[object]
 function Note([string]$text, [string]$color = "Gray") { $events.Add(@((Get-Date -Format "HH:mm"), $text, $color)); while ($events.Count -gt 7) { $events.RemoveAt(0) } }
+# saved conversation state: one file per context size (a state saved with another size can crash the engine)
+$kvName = "last-$Context.bin"
+$kvBody = '{"filename":"' + $kvName + '"}'
+$kvFlag = Join-Path $KvDir "restoring.flag"
 function Save-Kv {
     if (-not $useKv) { return $false }
-    try { Invoke-RestMethod "http://127.0.0.1:$LlamaPort/slots/0?action=save" -Method Post -ContentType "application/json" -Body '{"filename":"last.bin"}' -TimeoutSec 300 | Out-Null; return $true } catch { return $false }
+    try { Invoke-RestMethod "http://127.0.0.1:$LlamaPort/slots/0?action=save" -Method Post -ContentType "application/json" -Body $kvBody -TimeoutSec 300 | Out-Null; return $true } catch { return $false }
 }
 function Restore-Kv {
-    if (-not $useKv -or -not (Test-Path (Join-Path $KvDir "last.bin"))) { return }
+    $f = Join-Path $KvDir $kvName
+    if (-not $useKv) { return }
+    if (Test-Path $kvFlag) {
+        # the last restore crashed the engine: set that file aside instead of crashing again
+        Remove-Item $kvFlag -Force -ErrorAction SilentlyContinue
+        if (Test-Path $f) { Move-Item $f "$f.bad" -Force -ErrorAction SilentlyContinue }
+        Note "the saved conversation crashed the model last time - skipped it" "Yellow"
+        return
+    }
+    if (-not (Test-Path $f)) { return }
+    New-Item -ItemType File -Force -Path $kvFlag | Out-Null
     try {
-        $r = Invoke-RestMethod "http://127.0.0.1:$LlamaPort/slots/0?action=restore" -Method Post -ContentType "application/json" -Body '{"filename":"last.bin"}' -TimeoutSec 600
+        $r = Invoke-RestMethod "http://127.0.0.1:$LlamaPort/slots/0?action=restore" -Method Post -ContentType "application/json" -Body $kvBody -TimeoutSec 600
         Note ("last conversation restored from disk ({0:N0} tokens)" -f $r.n_restored) "Green"
     } catch {}
+    Start-Sleep 3
+    if ($srv -and -not $srv.HasExited) { Remove-Item $kvFlag -Force -ErrorAction SilentlyContinue }
 }
 function Start-Model([switch]$NoMtp, [switch]$Quiet) {
     $a = $srvArgs; if (-not $NoMtp) { $a += $mtpArgs }
@@ -298,7 +314,18 @@ function Draw {
 }
 
 Note "$ModelName is online" "Green"
-Clear-Host
+# Main view: the cockpit (full-screen console) when it's installed, else the simple built-in dashboard.
+# In cockpit mode this script keeps running silently behind it (watchdog + cache saves); quitting the cockpit stops everything.
+$cockpit = $null
+if ($Dashboard -ne "simple" -and (Test-Venv $ConsoleVenv "textual")) {
+    $env:PYTHONIOENCODING = "utf-8"
+    if ([Console]::WindowWidth -lt 140) { cmd /c "mode con: cols=150 lines=46" 2>$null | Out-Null }   # room for the big logo (classic console window)
+    Clear-Host
+    $cockpit = Start-Process -FilePath (Join-Path $ConsoleVenv "Scripts\python.exe") -NoNewWindow -PassThru -ArgumentList (Q @(
+        (Join-Path $AppDir "console\starforge_console.py"), "--name", $ModelName, "--gpu", $GpuName, "--backend", $Backend,
+        "--log", $serverLog, "--url", "http://127.0.0.1:$LlamaPort", "--webui", "http://127.0.0.1:$WebUIPort"))
+}
+if (-not $cockpit) { Clear-Host }
 try { [Console]::CursorVisible = $false } catch {}
 $lastSavedTask = $null; $tick = 0; $restartTimes = @(); $lastWidth = [Console]::WindowWidth
 Sample-Memory
@@ -306,12 +333,15 @@ try {
     while ($true) {
         foreach ($l in (Read-New $serverLog)) { Parse-Server $l }
         foreach ($l in (Read-New $webuiLog))  { Parse-WebUI $l }
-        if ([Console]::WindowWidth -ne $lastWidth) { Clear-Host; $lastWidth = [Console]::WindowWidth }
-        Draw
-
-        # keys
         $quit = $false
-        while ([Console]::KeyAvailable) {
+        if ($cockpit) { if ($cockpit.HasExited) { $quit = $true } }      # quitting the cockpit = stop everything
+        else {
+            if ([Console]::WindowWidth -ne $lastWidth) { Clear-Host; $lastWidth = [Console]::WindowWidth }
+            Draw
+        }
+
+        # keys (simple dashboard only: the cockpit has its own)
+        while (-not $cockpit -and [Console]::KeyAvailable) {
             switch ([Console]::ReadKey($true).Key) {
                 "Q" { $quit = $true }
                 "W" { Start-Process "http://127.0.0.1:$WebUIPort" }
@@ -326,13 +356,17 @@ try {
         # crash watchdog: restart the model (max 5 per hour) so unattended runs keep going
         if ($srv.HasExited) {
             $restartTimes = @($restartTimes | Where-Object { $_ -gt (Get-Date).AddHours(-1) })
-            if (-not $AutoRestart -or $restartTimes.Count -ge 5) { Note "the model stopped and won't be restarted (see data\logs)" "Red"; Draw; Read-Host | Out-Null; break }
+            if (-not $AutoRestart -or $restartTimes.Count -ge 5) {
+                if ($cockpit) { $AutoRestart = $false; Start-Sleep 2; continue }   # the cockpit shows "reactor offline"; Q there stops everything
+                Note "the model stopped and won't be restarted (see data\logs)" "Red"; Draw; Read-Host | Out-Null; break }
             $restartTimes += (Get-Date); $st.Restarts++
             $crash = Join-Path $LogDir ("llama-server.crash-" + (Get-Date -Format "HH-mm-ss") + ".log")
             Copy-Item $serverLog $crash -ErrorAction SilentlyContinue
-            Note "the model crashed - restarting (log kept: $(Split-Path $crash -Leaf))" "Yellow"; Draw
+            Note "the model crashed - restarting (log kept: $(Split-Path $crash -Leaf))" "Yellow"; if (-not $cockpit) { Draw }
             $srv = Start-Model -NoMtp:($mtpArgs.Count -eq 0) -Quiet
-            if (-not $srv) { Note "restart failed - see data\logs\llama-server.log" "Red"; Draw; Read-Host | Out-Null; break }
+            if (-not $srv) {
+                if ($cockpit) { $AutoRestart = $false; $srv = [pscustomobject]@{ HasExited = $true }; continue }
+                Note "restart failed - see data\logs\llama-server.log" "Red"; Draw; Read-Host | Out-Null; break }
             Note "model back online" "Green"; Restore-Kv
             continue
         }
@@ -349,7 +383,8 @@ try {
     }
 }
 finally {
-    try { [Console]::CursorVisible = $true; [Console]::SetCursorPosition(0, 21) } catch {}
+    if ($cockpit -and -not $cockpit.HasExited) { Stop-Process -Id $cockpit.Id -Force -ErrorAction SilentlyContinue }
+    try { [Console]::CursorVisible = $true; if ($cockpit) { Clear-Host } else { [Console]::SetCursorPosition(0, 21) } } catch {}
     Write-Host "`n  Stopping... (saving the conversation cache)" -ForegroundColor DarkGray
     if ($srv -and -not $srv.HasExited) { [void](Save-Kv) }
     foreach ($p in $srv, $webui, $mcpo) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }

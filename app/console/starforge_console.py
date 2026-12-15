@@ -216,10 +216,19 @@ def kv(label: str, value: str, vstyle: str = "#e6f1ff") -> Text:
     return t
 
 
-BANNER_ART = [
+BANNER_BIG = [
+    "███████╗████████╗ █████╗ ██████╗ ███████╗ ██████╗ ██████╗  ██████╗ ███████╗ ",
+    "██╔════╝╚══██╔══╝██╔══██╗██╔══██╗██╔════╝██╔═══██╗██╔══██╗██╔════╝ ██╔════╝ ",
+    "███████╗   ██║   ███████║██████╔╝█████╗  ██║   ██║██████╔╝██║  ███╗█████╗   ",
+    "╚════██║   ██║   ██╔══██║██╔══██╗██╔══╝  ██║   ██║██╔══██╗██║   ██║██╔══╝   ",
+    "███████║   ██║   ██║  ██║██║  ██║██║     ╚██████╔╝██║  ██║╚██████╔╝███████╗ ",
+    "╚══════╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝      ╚═════╝ ╚═╝  ╚═╝ ╚═════╝ ╚══════╝ ",
+]
+BANNER_SMALL = [
     "┏━┓╺┳╸┏━┓┏━┓┏━╸┏━┓┏━┓┏━╸┏━╸  ",
     "┗━┓ ┃ ┣━┫┣┳┛┣╸ ┃ ┃┣┳┛┃╺┓┣╸   ",
     "┗━┛ ╹ ╹ ╹╹┗╸╹  ┗━┛╹┗╸┗━┛┗━╸  ",
+    "                             ",
     "                             ",
     "                             ",
 ]
@@ -230,12 +239,18 @@ def make_banner(gpu: str, backend: str) -> str:
     short = re.sub(r"(?i)\b(nvidia|geforce|amd|radeon|intel|graphics)\b", "", short)
     short = re.sub(r"\s+", " ", short).strip() or gpu
     sub = f"{backend} · {short}".lower()[:24]
-    box = ["┌─ COCKPIT ────────────────┐",
+    box = ["┌─ CHAOS CORE ─────────────┐",
            "│ local inference reactor  │",
            f"│ {sub:<24} │",
            "└──────────────────────────┘",
+           "",
            ""]
-    return "\n".join(a + b for a, b in zip(BANNER_ART, box))
+    try:
+        width = os.get_terminal_size().columns
+    except OSError:
+        width = 120
+    art = BANNER_BIG if width >= 140 else BANNER_SMALL      # big logo only when the window is wide enough
+    return "\n".join(a + b for a, b in zip(art, box))
 
 SPIN = ["◐", "◓", "◑", "◒"]
 RADAR = ["▁▂▃▄▅▆▇█▇▆▅▄▃▂", "▂▃▄▅▆▇█▇▆▅▄▃▂▁", "▃▄▅▆▇█▇▆▅▄▃▂▁▂", "▄▅▆▇█▇▆▅▄▃▂▁▂▃",

@@ -38,6 +38,7 @@ if (-not $SearxPort)       { $SearxPort = 8888 }
 if (-not $McpoPort)        { $McpoPort = 8000 }
 if (-not $Slots)           { $Slots = 1 }
 if (-not $UBatch)          { $UBatch = 1024 }
+if (-not $Dashboard)       { $Dashboard = "cockpit" }
 if (-not $KvType)          { $KvType = "q8_0" }
 if (-not $ReasoningEffort) { $ReasoningEffort = "high" }
 if (-not $CacheRamMB)      { $CacheRamMB = 4096 }
