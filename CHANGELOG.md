@@ -9,6 +9,8 @@
 - Cockpit opens inside the Start window, and works again after the folder was moved (broken Python launcher → falls back to the real Python; Install > Update rebuilds it).
 - A saved conversation that crashes the engine (e.g. saved with another context size) is set aside instead of crash-looping; saved state is now per context size.
 - Chat page: profile pictures and uploaded files keep working after the folder is moved (stored paths are repointed at start).
+- Chat page: "request exceeds the available context size" on long chats. Follow-up suggestions and tags generation resent the whole uncompacted chat after every answer; Starforge now turns them off once (you can turn them back on in Settings), and turns on skill lazy-loading so skills don't fill every prompt.
+- Auto-compactor 1.5: counts what the chat page adds after it (tools, skills, prompts) when deciding to compact (`extra_tokens`, default 8000).
 
 ## v1.0.0
 

@@ -188,6 +188,9 @@ if (-not $ServerOnly) {
         if (Test-Path $db) {
             $msg = (Invoke-Native $py @((Join-Path $AppDir "webui\fix_paths.py"), $db, $WebUIData)).Trim()
             if ($msg -match "updated") { Note $msg "Cyan" }
+            # recommended chat-page settings, once: no follow-up/tags requests (they resend the whole chat), lazy skills
+            $msg = (Invoke-Native $py @((Join-Path $AppDir "webui\tune_webui.py"), $db, (Join-Path $WebUIData ".starforge-settings"))).Trim()
+            if ($msg -match "applied") { Note $msg "Cyan" }
         }
         # auto-compaction filter: installed / updated in the chat page's database (needs the first account to exist)
         $db = Join-Path $WebUIData "webui.db"

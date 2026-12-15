@@ -1,7 +1,7 @@
 """
 title: Auto Compactor
 author: Vio's Lair (Starforge)
-version: 1.4.0
+version: 1.5.0
 description: Claude/OpenCode-style auto-compaction. When a chat gets close to the model's context limit, older messages are summarized by the model itself and replaced by that summary; recent messages stay word-for-word. The stored chat is never modified, and the summary is cached per chat so it is only rebuilt when needed.
 """
 
@@ -41,6 +41,7 @@ class Filter:
         summary_max_tokens: int = Field(default=1500, description="Max length of each new summary part (written token by token - the slow part of compacting).")
         summary_consolidate_tokens: int = Field(default=6000, description="When the summary parts together get longer than this, they are merged into one shorter summary.")
         chunk_tokens: int = Field(default=40000, description="Long histories are summarized in chunks of this size (rolling summary).")
+        extra_tokens: int = Field(default=8000, description="Tokens the chat page adds after this filter (tool definitions, skills, its own prompts). Counted when deciding to compact.")
         chars_per_token: float = Field(default=3.2, description="Token estimate: characters per token (lower = more cautious).")
         timeout_seconds: int = Field(default=1800, description="Max time for one summary request.")
         show_status: bool = Field(default=True, description="Show 'Compacting...' status in the chat.")
@@ -312,7 +313,7 @@ class Filter:
                 msgs = system_msgs + convo
                 body["messages"] = msgs
         model = self.valves.summary_model or body.get("model") or ""
-        limit = int(self.valves.context_limit * self.valves.trigger_ratio)
+        limit = int(self.valves.context_limit * self.valves.trigger_ratio) - self.valves.extra_tokens
 
         covered, summary = 0, ""
         if state and 0 < state.get("covered", 0) <= len(convo) and state.get("fp") == self._fingerprint(orig_convo[: state["covered"]]):
