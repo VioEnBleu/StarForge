@@ -9,7 +9,7 @@ if (-not $HasConfig) { Fail "Starforge isn't installed yet." @("Install.bat > 1 
 $uv = Get-Uv
 if (-not $uv) { Fail "uv (Python manager) not found." @("Install.bat > 1 (Core).") }
 $py = Join-Path $ConsoleVenv "Scripts\python.exe"
-if (-not (Test-Venv $ConsoleVenv "textual")) {
+if (-not (Test-Venv $ConsoleVenv "textual") -or -not (Get-VenvPython $ConsoleVenv)) {
     Write-Host "First launch: preparing the cockpit (one minute)..." -ForegroundColor Cyan
     if (-not (Test-Path $py)) { & $uv venv --python 3.11 $ConsoleVenv }
     & $uv pip install --python $py textual psutil httpx
@@ -22,7 +22,9 @@ $errFile = Join-Path $LogDir "cockpit-error.log"
 $cargs = @((Join-Path $AppDir "console\starforge_console.py"), "--name", $ModelName, "--gpu", $GpuName, "--backend", $Backend,
            "--log", (Join-Path $LogDir "llama-server.log"), "--url", "http://127.0.0.1:$LlamaPort", "--webui", "http://127.0.0.1:$WebUIPort") + @($args)
 $cargs = @($cargs | ForEach-Object { $v = "$_"; if ($v -match '\s') { '"' + $v + '"' } else { $v } })
-$p = Start-Process -FilePath $py -ArgumentList $cargs -NoNewWindow -Wait -PassThru -RedirectStandardError $errFile
+$vp = Get-VenvPython $ConsoleVenv
+$env:PYTHONPATH = $vp.PythonPath
+$p = Start-Process -FilePath $vp.Exe -ArgumentList $cargs -NoNewWindow -Wait -PassThru -RedirectStandardError $errFile
 if ($p.ExitCode -ne 0) {
     Add-Content (Join-Path $LogDir "starforge.log") "$(Get-Date -Format s) cockpit exited with code $($p.ExitCode)"
     Write-Host ""

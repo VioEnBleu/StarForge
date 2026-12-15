@@ -144,6 +144,20 @@ function Test-Venv([string]$venv, [string]$module = "") {
     }
     return $true
 }
+# The Python to run for an environment. Its own python.exe normally; if that launcher is broken
+# (it can hard-code where Python was when the folder is moved), the real Python + the environment's packages.
+function Get-VenvPython([string]$venv) {
+    $py = Join-Path $venv "Scripts\python.exe"
+    if (-not (Test-Path $py)) { return $null }
+    Repair-Venv $venv
+    $null = Invoke-Native $py @("-c", "pass")
+    if ($LASTEXITCODE -eq 0) { return @{ Exe = $py; PythonPath = $null; Broken = $false } }
+    $cfg = Get-Content (Join-Path $venv "pyvenv.cfg") -Raw -ErrorAction SilentlyContinue
+    if ($cfg -match '(?m)^home\s*=\s*(.+?)\s*$' -and (Test-Path (Join-Path $Matches[1] "python.exe"))) {
+        return @{ Exe = (Join-Path $Matches[1] "python.exe"); PythonPath = (Join-Path $venv "Lib\site-packages"); Broken = $true }
+    }
+    return $null
+}
 function Test-VenvHome([string]$venv) {
     $cfg = Join-Path $venv "pyvenv.cfg"
     if (-not (Test-Path $cfg)) { return $false }

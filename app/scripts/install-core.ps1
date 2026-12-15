@@ -168,7 +168,8 @@ if (-not $uv) {
     if (-not $uv) { Fail "uv install failed." @("Check your internet / antivirus, then try again.", "Or install it by hand: winget install astral-sh.uv") }
 }
 $py = Join-Path $WebUIVenv "Scripts\python.exe"
-if ((Test-Path $WebUIVenv) -and -not (Test-Venv $WebUIVenv)) {
+$wv = if (Test-Path $WebUIVenv) { Get-VenvPython $WebUIVenv } else { $null }
+if ((Test-Path $WebUIVenv) -and (-not (Test-Venv $WebUIVenv) -or -not $wv -or $wv.Broken)) {
     $aside = "$WebUIVenv-broken-$(Get-Date -Format yyyyMMdd-HHmmss)"
     Warn "The chat page's Python environment is broken - rebuilding it (your chats are kept). Old copy: $aside"
     Rename-Item $WebUIVenv $aside
@@ -191,7 +192,8 @@ if (-not (Test-Venv $WebUIVenv "open_webui")) {
 # ---------- 6. Cockpit (the live view in the Start window) ----------
 Step "Cockpit (live console)"
 $cpy = Join-Path $ConsoleVenv "Scripts\python.exe"
-if ((Test-Path $ConsoleVenv) -and -not (Test-Venv $ConsoleVenv)) { Rename-Item $ConsoleVenv "$ConsoleVenv-broken-$(Get-Date -Format yyyyMMdd-HHmmss)" }
+$cv = if (Test-Path $ConsoleVenv) { Get-VenvPython $ConsoleVenv } else { $null }
+if ((Test-Path $ConsoleVenv) -and (-not $cv -or $cv.Broken)) { Rename-Item $ConsoleVenv "$ConsoleVenv-broken-$(Get-Date -Format yyyyMMdd-HHmmss)" }
 if (-not (Test-Path $cpy)) { & $uv venv --python 3.11 $ConsoleVenv }
 & $uv pip install --python $cpy -U textual psutil httpx
 if ($LASTEXITCODE -eq 0) { Ok "cockpit ready" } else { Warn "cockpit install failed - Start.bat will use the simple view. Try Install > Update later." }

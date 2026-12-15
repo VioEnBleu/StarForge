@@ -183,6 +183,12 @@ if (-not $ServerOnly) {
     Repair-Venv $WebUIVenv
     if (-not (Test-Path $py)) { Warn "The chat page isn't installed - only the model API runs. Install.bat > 1 (Core) adds it." }
     else {
+        # files the chat page stored with the folder's old location (after moving/renaming Starforge)
+        $db = Join-Path $WebUIData "webui.db"
+        if (Test-Path $db) {
+            $msg = (Invoke-Native $py @((Join-Path $AppDir "webui\fix_paths.py"), $db, $WebUIData)).Trim()
+            if ($msg -match "updated") { Note $msg "Cyan" }
+        }
         # auto-compaction filter: installed / updated in the chat page's database (needs the first account to exist)
         $db = Join-Path $WebUIData "webui.db"
         if (Test-Path $db) {
@@ -330,15 +336,18 @@ function Draw {
 # If the cockpit can't start, the text view below takes over and C retries.
 $cockpit = $null; $cockpitAt = Get-Date; $cockpitErr = Join-Path $LogDir "cockpit-error.log"
 function Start-Cockpit {
-    $py = Join-Path $ConsoleVenv "Scripts\python.exe"
-    if (-not (Test-Venv $ConsoleVenv "textual")) { Note "cockpit not installed - Install.bat > 4 (Update) adds it" "Yellow"; return $null }
+    $vp = if (Test-Venv $ConsoleVenv "textual") { Get-VenvPython $ConsoleVenv } else { $null }
+    if (-not $vp) { Note "cockpit not installed - Install.bat > 4 (Update) adds it" "Yellow"; return $null }
     $env:PYTHONIOENCODING = "utf-8"
+    $env:PYTHONPATH = $vp.PythonPath           # only set when the environment's own launcher is broken
     if ([Console]::WindowWidth -lt 140) { cmd /c "mode con: cols=150 lines=46" 2>$null | Out-Null }   # room for the big logo
     Clear-Host
     $script:cockpitAt = Get-Date
-    return Start-Process -FilePath $py -NoNewWindow -PassThru -RedirectStandardError $cockpitErr -ArgumentList (Q @(
+    $p = Start-Process -FilePath $vp.Exe -NoNewWindow -PassThru -RedirectStandardError $cockpitErr -ArgumentList (Q @(
         (Join-Path $AppDir "console\starforge_console.py"), "--name", $ModelName, "--gpu", $GpuName, "--backend", $Backend,
         "--log", $serverLog, "--url", "http://127.0.0.1:$LlamaPort", "--webui", "http://127.0.0.1:$WebUIPort"))
+    $env:PYTHONPATH = $null
+    return $p
 }
 function Stop-Cockpit { if ($cockpit -and -not $cockpit.HasExited) { Stop-Process -Id $cockpit.Id -Force -ErrorAction SilentlyContinue } }
 
