@@ -4,6 +4,7 @@
 # ============================================================
 
 $Product = "Starforge"
+$Version = try { (Get-Content (Join-Path (Split-Path (Split-Path $PSScriptRoot)) "VERSION") -ErrorAction Stop | Select-Object -First 1).Trim() } catch { "dev" }
 
 # ---------- folders ----------
 $AppDir     = Split-Path $PSScriptRoot                   # ...\app

@@ -22,7 +22,7 @@ while ($true) {
     . "$PSScriptRoot\common.ps1"          # re-read every time: steps change what's installed
     $core = Test-CoreInstalled; $tools = Test-ToolsInstalled; $extras = Test-ExtrasInstalled
     Clear-Host
-    Show-Banner "your own private AI  ·  setup"
+    Show-Banner "your own private AI  ·  setup  ·  v$Version"
     if ($HasConfig) { Write-Host "   This PC: $GpuName  ·  model $Quant  ·  $Backend" -ForegroundColor DarkGray; Write-Host "" }
 
     Write-Host "   INSTALL" -ForegroundColor Magenta

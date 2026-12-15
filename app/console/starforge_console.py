@@ -26,6 +26,9 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Grid, Horizontal, Vertical
 from textual.widgets import Digits, Footer, RichLog, Sparkline, Static
+from textual.renderables import sparkline as _sparkline_renderable
+
+_sparkline_renderable.Sparkline.BARS = "  ▄▄▄███"   # only glyphs every Windows console font has
 
 ROOT = Path(__file__).resolve().parent
 
@@ -77,6 +80,7 @@ class State:
     vram_used: float | None = None
     vram_total: float | None = None
     shared_used: float | None = None
+    shared_base: float | None = None
     gpu_util: float | None = None
 
 
@@ -170,6 +174,8 @@ def start_gpu_probe(state: State) -> None:
                     continue
                 state.vram_used = d.get("ded") or 0.0
                 state.shared_used = d.get("shared") or 0.0
+                if state.shared_base is None:
+                    state.shared_base = state.shared_used
                 state.gpu_util = d.get("util") or 0.0
                 if d.get("total"):
                     state.vram_total = d["total"]
@@ -186,7 +192,7 @@ GB = 1024 ** 3
 def bar(frac: float | None, width: int = 26, high_ok: bool = False) -> Text:
     t = Text()
     if frac is None:
-        t.append("▱" * width, style="#2a3b4d")
+        t.append("░" * width, style="#2a3b4d")
         t.append("  n/a", style="#4f6b85")
         return t
     frac = max(0.0, min(1.0, frac))
@@ -195,8 +201,8 @@ def bar(frac: float | None, width: int = 26, high_ok: bool = False) -> Text:
         color = "#3cf2c4" if frac < 0.985 else "#ffb347"
     else:
         color = "#3cf2c4" if frac < 0.7 else "#ffb347" if frac < 0.9 else "#ff4f6d"
-    t.append("▰" * filled, style=f"bold {color}")
-    t.append("▱" * (width - filled), style="#2a3b4d")
+    t.append("█" * filled, style=f"bold {color}")
+    t.append("░" * (width - filled), style="#2a3b4d")
     t.append(f" {frac * 100:5.1f}%", style=color)
     return t
 
@@ -211,7 +217,7 @@ def gauge_line(label: str, frac: float | None, detail: str, high_ok: bool = Fals
 
 def kv(label: str, value: str, vstyle: str = "#e6f1ff") -> Text:
     t = Text()
-    t.append(f" {label:<10}", style="#4f8fbf")
+    t.append(f" {label:<11}", style="#4f8fbf")
     t.append(value, style=vstyle)
     return t
 
@@ -252,9 +258,9 @@ def make_banner(gpu: str, backend: str) -> str:
     art = BANNER_BIG if width >= 140 else BANNER_SMALL      # big logo only when the window is wide enough
     return "\n".join(a + b for a, b in zip(art, box))
 
-SPIN = ["◐", "◓", "◑", "◒"]
-RADAR = ["▁▂▃▄▅▆▇█▇▆▅▄▃▂", "▂▃▄▅▆▇█▇▆▅▄▃▂▁", "▃▄▅▆▇█▇▆▅▄▃▂▁▂", "▄▅▆▇█▇▆▅▄▃▂▁▂▃",
-         "▅▆▇█▇▆▅▄▃▂▁▂▃▄", "▆▇█▇▆▅▄▃▂▁▂▃▄▅", "▇█▇▆▅▄▃▂▁▂▃▄▅▆", "█▇▆▅▄▃▂▁▂▃▄▅▆▇"]
+SPIN = ["|", "/", "-", "\\"]
+_WAVE = "░░▒▒▓▓██▓▓▒▒░░"
+RADAR = [_WAVE[k:] + _WAVE[:k] for k in range(len(_WAVE))]
 
 
 # ---------------------------------------------------------------- app
@@ -329,10 +335,10 @@ class StarforgeConsole(App):
                 yield Static(id="intake_num", classes="bignum")
                 yield Sparkline(list(self.st.pp_hist), id="pp_spark")
             with Vertical(id="systems", classes="panel") as v:
-                v.border_title = "◈ SYSTEMS"
+                v.border_title = "♦ SYSTEMS"
                 yield Static(id="gauges")
                 ml = RichLog(id="missionlog", max_lines=400, markup=False, wrap=False)
-                ml.border_title = "◉ MISSION LOG"
+                ml.border_title = "● MISSION LOG"
                 yield ml
             t = Static(id="telemetry", classes="panel"); t.border_title = "◇ TELEMETRY"
             yield t
@@ -377,7 +383,7 @@ class StarforgeConsole(App):
         elif m := RE_LAUNCH.search(line):
             s.phase, s.task, s.progress, s.n_gen = "INTAKE", m.group(2), 0.0, 0
             s.requests += 1; s.last_activity = time.time()
-            self.logmsg("▶", f"request #{s.requests} engaged · slot {m.group(1)} · task {m.group(2)}", "#7fd8ff")
+            self.logmsg("►", f"request #{s.requests} engaged · slot {m.group(1)} · task {m.group(2)}", "#7fd8ff")
         elif m := RE_PEVAL.search(line):
             n, sec, rate = int(m.group(3)), float(m.group(2)) / 1000, float(m.group(4))
             s.tok_in += n; s.pp_peak = max(s.pp_peak, rate)
@@ -397,7 +403,7 @@ class StarforgeConsole(App):
             if "mmproj" not in m.group(1) and "mtp-" not in m.group(1):
                 s.model = Path(m.group(1).replace("\\", "/")).name.removesuffix(".gguf")
                 s.server = "LOADING"; s.started = time.time()
-                self.logmsg("◌", f"loading core: {s.model}", "#ffb347")
+                self.logmsg("○", f"loading core: {s.model}", "#ffb347")
         elif m := RE_CTX.search(line):
             s.n_slots, s.n_ctx = int(m.group(1)), int(m.group(2))
         elif RE_LISTEN.search(line):
@@ -515,8 +521,9 @@ class StarforgeConsole(App):
             tot = s.vram_total or 24 * GB
             lines.append(gauge_line("VRAM", s.vram_used / tot, f"{s.vram_used / GB:5.1f} / {tot / GB:.0f} GB dedicated", high_ok=True))
             sh = (s.shared_used or 0) / GB
-            warn = "  ⚠ spilling to system RAM" if sh > 1.0 else ""
-            lines.append(gauge_line("SHARED", min(1.0, sh / 8), f"{sh:5.1f} GB{warn}"))
+            extra = max(0.0, sh - (s.shared_base or 0) / GB)        # growth since start = real overflow
+            warn = "  ⚠ overflowing into system RAM" if extra > 1.5 else "  model parts kept in RAM"
+            lines.append(gauge_line("SHARED", min(1.0, extra / 8), f"{sh:5.1f} GB{warn}"))
             lines.append(gauge_line("GPU", (s.gpu_util or 0) / 100, "engine load"))
         else:
             lines.append(gauge_line("VRAM", None, "GPU probe unavailable"))
@@ -545,7 +552,7 @@ class StarforgeConsole(App):
         t.append("\n SHIP STATUS\n", style="bold #4f8fbf")
         checks = [
             ("reactor", s.server == "ONLINE"),
-            ("vram nominal", s.shared_used is None or (s.shared_used or 0) < GB),
+            ("vram nominal", s.shared_used is None or (s.shared_used or 0) - (s.shared_base or 0) < 1.5 * GB),
             ("ram headroom", not s.ram_total or s.ram_used / s.ram_total < 0.92),
             ("context room", not s.n_ctx or s.ctx_used / s.n_ctx < 0.85),
         ]

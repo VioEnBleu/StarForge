@@ -1,0 +1,15 @@
+# Changelog
+
+## v1.1.0 (in progress)
+
+### Fixed
+- Cockpit: characters that showed as empty boxes in the classic Windows console (gauge bars, speed graphs, panel icons, activity wave) now use glyphs every console font has.
+- Cockpit and Start window: the "spilling to system RAM" warning was a false alarm on AMD/ROCm, where model parts kept in RAM count as shared GPU memory from the start. It now only warns when that grows (a real overflow).
+- Cockpit: "TOKENS OUT" label no longer touches its value.
+- Cockpit opens inside the Start window, and works again after the folder was moved (broken Python launcher → falls back to the real Python; Install > Update rebuilds it).
+- A saved conversation that crashes the engine (e.g. saved with another context size) is set aside instead of crash-looping; saved state is now per context size.
+- Chat page: profile pictures and uploaded files keep working after the folder is moved (stored paths are repointed at start).
+
+## v1.0.0
+
+First Starforge release (formerly Qwen4 Local Kit): three buttons (Install / Start / Doctor), setup menu (Core, Tools, Extensions, Update, Tune, Folders, Hardware, Doctor), CHAOS CORE cockpit, hardware auto-detection, overnight-ready launcher (keep-awake, crash watchdog, conversation cache on disk), auto-installed chat compactor, coding-agent config with 85 skills.
