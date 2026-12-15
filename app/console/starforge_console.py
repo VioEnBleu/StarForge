@@ -579,7 +579,14 @@ def main() -> None:
     ap.add_argument("--backend", default="")
     a = ap.parse_args()
     gpu = re.sub(r"\s*\(.*\)$", "", a.gpu)
-    StarforgeConsole(Path(a.log), a.url, a.webui, a.name, gpu, a.backend).run()
+    try:
+        StarforgeConsole(Path(a.log), a.url, a.webui, a.name, gpu, a.backend).run()
+    except Exception:
+        import traceback
+        err = Path(a.log).with_name("cockpit-error.log")
+        err.write_text(traceback.format_exc(), encoding="utf-8")
+        print(f"The cockpit crashed - details in {err}")
+        raise
 
 
 if __name__ == "__main__":

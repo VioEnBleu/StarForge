@@ -16,5 +16,11 @@ if (-not (Test-Venv $ConsoleVenv "textual")) {
     if ($LASTEXITCODE -ne 0) { Fail "Couldn't install the cockpit's packages." @("Check your internet and try again.") }
 }
 $env:PYTHONIOENCODING = "utf-8"
+Add-Content (Join-Path $LogDir "starforge.log") "$(Get-Date -Format s) cockpit window starting"
 & $py (Join-Path $AppDir "console\starforge_console.py") --name $ModelName --gpu $GpuName --backend $Backend `
     --log (Join-Path $LogDir "llama-server.log") --url "http://127.0.0.1:$LlamaPort" --webui "http://127.0.0.1:$WebUIPort" @args
+if ($LASTEXITCODE -ne 0) {
+    Add-Content (Join-Path $LogDir "starforge.log") "$(Get-Date -Format s) cockpit exited with code $LASTEXITCODE"
+    Write-Host "`nThe cockpit stopped with an error (see data\logs\cockpit-error.log). Press Enter to close." -ForegroundColor Yellow
+    Read-Host | Out-Null
+}
