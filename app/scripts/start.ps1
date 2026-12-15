@@ -221,7 +221,7 @@ if ($KeepAwake) {
 #  Live dashboard
 # ============================================================
 $st = @{ Phase = "idle"; Pct = 0; Done = 0; Speed = 0.0; Gen = 0; GenSpeed = 0.0; Ctx = 0; CtxMax = [int]$Context
-         LastRead = ""; LastWrite = ""; Requests = 0; Restarts = 0; Saved = "-"; Ram = ""; Gpu = ""; Started = Get-Date }
+         LastRead = ""; LastWrite = ""; Requests = 0; Restarts = 0; Saved = "-"; Ram = ""; Gpu = ""; Started = Get-Date; SharedBase = $null }
 $tails = @{}
 function Read-New([string]$path) {
     # new complete lines since last time; survives the file being recreated (restart)
@@ -274,7 +274,11 @@ function Sample-Memory {
                Sort-Object { [double]$_.DedicatedUsage } -Descending | Select-Object -First 1
         $tot = if ($VramGB) { " / {0:N0}" -f $VramGB } else { "" }
         $st.Gpu = "VRAM {0:N1}{1} GB" -f ([double]$ded.DedicatedUsage / 1GB), $tot
-        if ([double]$ded.SharedUsage -gt 1GB) { $st.Gpu += "  (spilling {0:N1} GB to RAM: slower)" -f ([double]$ded.SharedUsage / 1GB) }
+        # "shared" GPU memory: experts kept in RAM already count here right after loading (normal).
+        # Only a growth above that first reading means the graphics card is overflowing (slower).
+        $shared = [double]$ded.SharedUsage
+        if ($null -eq $st.SharedBase) { $st.SharedBase = $shared }
+        if ($shared - $st.SharedBase -gt 1.5GB) { $st.Gpu += "  (overflowing {0:N1} GB into RAM: slower)" -f (($shared - $st.SharedBase) / 1GB) }
     } catch {}
 }
 function Bar([double]$frac, [int]$w = 24) {
@@ -316,8 +320,12 @@ function Draw {
 Note "$ModelName is online" "Green"
 # Main view: the cockpit (full-screen console) when it's installed, else the simple built-in dashboard.
 # In cockpit mode this script keeps running silently behind it (watchdog + cache saves); quitting the cockpit stops everything.
-$cockpit = $null
-if ($Dashboard -ne "simple" -and (Test-Venv $ConsoleVenv "textual")) {
+$cockpit = $null; $cockpitAt = Get-Date
+$sfLog = Join-Path $LogDir "starforge.log"
+$cockpitOk = Test-Venv $ConsoleVenv "textual"
+Add-Content $sfLog "$(Get-Date -Format s) view=$Dashboard cockpit_env_ok=$cockpitOk venv=$ConsoleVenv"
+if ($Dashboard -ne "simple" -and -not $cockpitOk) { Note "cockpit not installed - Install.bat > 4 (Update) adds it" "Yellow" }
+if ($Dashboard -ne "simple" -and $cockpitOk) {
     $env:PYTHONIOENCODING = "utf-8"
     if ([Console]::WindowWidth -lt 140) { cmd /c "mode con: cols=150 lines=46" 2>$null | Out-Null }   # room for the big logo (classic console window)
     Clear-Host
@@ -334,7 +342,14 @@ try {
         foreach ($l in (Read-New $serverLog)) { Parse-Server $l }
         foreach ($l in (Read-New $webuiLog))  { Parse-WebUI $l }
         $quit = $false
-        if ($cockpit) { if ($cockpit.HasExited) { $quit = $true } }      # quitting the cockpit = stop everything
+        if ($cockpit -and $cockpit.HasExited) {
+            if (((Get-Date) - $cockpitAt).TotalSeconds -lt 15) {
+                # crashed right away: fall back to the simple view instead of stopping everything
+                Add-Content $sfLog "$(Get-Date -Format s) cockpit exited after start (code $($cockpit.ExitCode)) - simple view"
+                $cockpit = $null; Clear-Host; Note "cockpit failed to start (see data\logs\starforge.log) - simple view" "Yellow"
+            } else { $quit = $true }                                       # quitting the cockpit = stop everything
+        }
+        if ($cockpit) { }
         else {
             if ([Console]::WindowWidth -ne $lastWidth) { Clear-Host; $lastWidth = [Console]::WindowWidth }
             Draw

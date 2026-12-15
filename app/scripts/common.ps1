@@ -137,9 +137,18 @@ function Test-Venv([string]$venv, [string]$module = "") {
     $py = Join-Path $venv "Scripts\python.exe"
     if (-not (Test-Path $py)) { return $false }
     Repair-Venv $venv
-    $code = if ($module) { "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('$module') else 3)" } else { "pass" }
-    $null = Invoke-Native $py @("-c", $code)
-    return ($LASTEXITCODE -eq 0)
+    if (-not (Test-VenvHome $venv)) { return $false }
+    if ($module) {   # look for the package on disk (fast, no Python start)
+        $sp = Join-Path $venv "Lib\site-packages"
+        return ((Test-Path (Join-Path $sp $module)) -or (Test-Path (Join-Path $sp "$module.py")))
+    }
+    return $true
+}
+function Test-VenvHome([string]$venv) {
+    $cfg = Join-Path $venv "pyvenv.cfg"
+    if (-not (Test-Path $cfg)) { return $false }
+    if ((Get-Content $cfg -Raw) -match '(?m)^home\s*=\s*(.+?)\s*$') { return (Test-Path (Join-Path $Matches[1] "python.exe")) }
+    return $false
 }
 
 # Is a TCP port already used by another program?
