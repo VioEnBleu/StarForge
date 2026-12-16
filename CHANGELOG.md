@@ -3,7 +3,7 @@
 ## v1.1.0 (in progress)
 
 ### Added
-- **Stats** (Install.bat > S): tokens read, reused from cache and written (this run and the last 10 runs), average writing speed, time worked, what the same tokens would cost on paid APIs, and your electricity cost. Prices in `app\stats-prices.json`.
+- **Stats** (Stats.bat, or Install.bat > S): tokens read, reused from cache and written (this run and the last 10 runs), average writing speed, time worked, what the same tokens would cost on paid APIs, and your electricity cost. Prices in `app\stats-prices.json`.
 
 ### Fixed
 - Closing the Start window no longer looks like a model crash (it used to start reloading the model while shutting down, and split the log in two).

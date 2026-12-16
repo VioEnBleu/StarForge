@@ -42,13 +42,14 @@ Starforge's own files (in `app\`) only download and connect these pieces. They a
    - Not on a Desktop or Documents folder synced with **OneDrive**: it would try to upload 50 GB.
    - No accents or special characters in the path (é, è, &).
 
-Inside you'll find just three buttons:
+Inside you'll find just four buttons:
 
 | | |
 |---|---|
 | **Install.bat** | the setup menu: install, update, tune, fix |
 | **Start.bat** | launches your AI and shows what it's doing |
 | **Doctor.bat** | checks everything when something goes wrong |
+| **Stats.bat** | tokens read and written, and what they would have cost on a paid AI |
 
 ## Step 2 – Install.bat → 1 (Core)
 
@@ -130,7 +131,7 @@ Press Q in Start.bat, then delete the Starforge folder. Outside it, Starforge on
 
 ```
 Starforge\
-├─ Install.bat  Start.bat  Doctor.bat   the three buttons
+├─ Install.bat  Start.bat  Doctor.bat  Stats.bat   the buttons
 ├─ README.md  QUICKSTART.txt            this guide, and the 1-minute version
 ├─ config.ps1                           your settings (made by the installer)
 ├─ workspace\                           a folder the AI may read and write
