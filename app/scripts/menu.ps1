@@ -36,6 +36,7 @@ while ($true) {
     Item "6" "Folders"    "choose which folders the AI may read and write"
     Item "7" "Hardware"   "detect again after changing GPU or RAM"
     Item "8" "Doctor"     "something's wrong? find out what"
+    Item "S" "Stats"      "tokens read/written and what they'd cost on a paid API"
     if ($extras) { Item "9" "Strix" "scan one of YOUR projects for security issues" }
     Write-Host ""
     Item "0" "Exit" ""
@@ -61,6 +62,7 @@ while ($true) {
         "7" { Run-Script "detect.ps1" @("-Force"); }
         "8" { Run-Script "doctor.ps1" }
         "9" { if ($extras) { Run-Script "strix.ps1" } }
+        "s" { Run-Script "stats.ps1" }
         { $_ -in "0", "q", "Q", "" } { if ($c -ne "") { return } }
     }
 }

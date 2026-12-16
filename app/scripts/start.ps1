@@ -393,6 +393,9 @@ try {
 
         # crash watchdog: restart the model (max 5 per hour) so unattended runs keep going
         if ($srv.HasExited) {
+            # a clean exit (closing the window, Ctrl+C) is not a crash: stop everything instead of restarting
+            $code = try { $srv.ExitCode } catch { $null }
+            if ($null -eq $code -or $code -eq 0 -or $code -eq -1073741510 -or $code -eq 130) { break }
             $restartTimes = @($restartTimes | Where-Object { $_ -gt (Get-Date).AddHours(-1) })
             if (-not $AutoRestart -or $restartTimes.Count -ge 5) {
                 if ($cockpit) { $AutoRestart = $false; Start-Sleep 2; continue }   # the cockpit shows "reactor offline"; Q there stops everything

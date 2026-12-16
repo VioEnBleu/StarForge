@@ -1,0 +1,15 @@
+{
+  "_note": "USD per million tokens, list prices as of December 2026 - edit freely. cache = price of input tokens the provider already has cached (agents resend the same context every step).",
+  "models": [
+    { "name": "Claude Sonnet 5.5",  "input": 2.00,  "cache": 0.20,  "output": 10.00 },
+    { "name": "Claude Opus 5.5",    "input": 4.00,  "cache": 0.40,  "output": 20.00 },
+    { "name": "GPT-6.1 Sol",        "input": 2.00,  "cache": 0.10,  "output": 10.00 },
+    { "name": "DeepSeek V4",        "input": 0.435, "cache": 0.044, "output": 0.87 }
+  ],
+  "electricity": {
+    "_note": "your own cost: whole-PC power while the model works, and your price per kWh",
+    "watts": 450,
+    "price_per_kwh": 0.25,
+    "currency": "EUR"
+  }
+}

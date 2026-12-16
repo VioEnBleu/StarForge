@@ -2,7 +2,11 @@
 
 ## v1.1.0 (in progress)
 
+### Added
+- **Stats** (Install.bat > S): tokens read, reused from cache and written (this run and the last 10 runs), average writing speed, time worked, what the same tokens would cost on paid APIs, and your electricity cost. Prices in `app\stats-prices.json`.
+
 ### Fixed
+- Closing the Start window no longer looks like a model crash (it used to start reloading the model while shutting down, and split the log in two).
 - Cockpit: characters that showed as empty boxes in the classic Windows console (gauge bars, speed graphs, panel icons, activity wave) now use glyphs every console font has.
 - Cockpit and Start window: the "spilling to system RAM" warning was a false alarm on AMD/ROCm, where model parts kept in RAM count as shared GPU memory from the start. It now only warns when that grows (a real overflow).
 - Cockpit: "TOKENS OUT" label no longer touches its value.
