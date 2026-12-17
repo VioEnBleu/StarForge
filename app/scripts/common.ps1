@@ -89,6 +89,8 @@ if ($null -eq $EngineArgs)     { $EngineArgs = @() }      # extra llama-server a
 if ($null -eq $EngineBuild)    { $EngineBuild = "" }      # "" = latest llama.cpp; "b13267" = stay on that build
 if ($null -eq $ProjectRoots)   { $ProjectRoots = @() }
 $BinDir = if ($Backend) { Join-Path $EngineDir $Backend } else { $null }
+# a pinned build lives next to the latest one (engine\rocm-b13267), so switching back and forth is instant
+if ($Backend -and $EngineBuild) { $BinDir = Join-Path $EngineDir "$Backend-$EngineBuild" }
 $ApiModel = "qwen4-uncensored"        # model id on the local API (OpenCode, Open WebUI, Strix use it)
 
 # ---------- console output ----------
