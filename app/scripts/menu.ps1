@@ -59,7 +59,7 @@ while ($true) {
         }
         "5" {
             if (-not $core) { Write-Host "   Install the Core first (1)." -ForegroundColor Yellow; Start-Sleep 2; break }
-            Write-Host "   [1] full tune (~40 min)   [2] only the guess-ahead helpers MTP / DFlash2 (~15 min)" -ForegroundColor Cyan
+            Write-Host "   [1] full: every engine build x model size x helpers (~45-60 min)   [2] only the helpers (~15 min)" -ForegroundColor Cyan
             $t = (Read-Host "   Choice").Trim()
             if ($t -eq "2") { Run-Script "tune.ps1" @("-DraftsOnly") } elseif ($t -eq "1") { Run-Script "tune.ps1" }
         }

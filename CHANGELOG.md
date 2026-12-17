@@ -9,6 +9,8 @@
 
 - `$EngineBuild` (stay on a given llama.cpp build) and `$EngineArgs` (extra engine arguments) in config.ps1.
 
+- **Tune is now a full optimizer**: it times every engine build you have (latest and pinned, with and without the new MoE-cache option) against every downloaded model size and the guess-ahead helpers, on a realistic agent step (~50k tokens of context), then saves engine, model size, helper and options in one go.
+
 ### Fixed
 - Closing the Start window no longer looks like a model crash (it used to start reloading the model while shutting down, and split the log in two).
 - Cockpit: characters that showed as empty boxes in the classic Windows console (gauge bars, speed graphs, panel icons, activity wave) now use glyphs every console font has.

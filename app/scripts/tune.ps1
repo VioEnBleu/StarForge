@@ -1,59 +1,88 @@
-﻿# ============================================================
-#  Starforge - Tune: measures which engine settings are fastest on THIS PC
-#  Tries a few batch sizes, KV cache types and draft helpers (MTP, DFlash2 with several N), with a short and a long prompt,
-#  then offers to save the winner in config.ps1. Takes ~20-30 min. Close Start.bat first.
-#  (Your graphics card and RAM are busy during the test: don't game meanwhile.)
+﻿﻿# ============================================================
+#  Starforge - Tune: measures what is really fastest on THIS PC, and saves it.
+#  Full: every engine build you have (latest + pinned, with/without its MoE-cache option)
+#        x every downloaded model size x the guess-ahead helpers (MTP, DFlash2 N=2/3/4/7).
+#  Each one is timed on a real-size agent step: ~50k tokens of context, read new input, write a reply.
+#  Close Start.bat first; don't game meanwhile. Results: data\logs\tune.txt
 # ============================================================
-param([switch]$DraftsOnly)    # -DraftsOnly: keep batch/KV from config.ps1, only test the draft helpers
+param([switch]$DraftsOnly, [switch]$Quick)    # -DraftsOnly: only the helpers on your current engine/model
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 $Host.UI.RawUI.WindowTitle = "Starforge - tune"
 Show-Banner "speed tuning"
 if (-not (Test-CoreInstalled)) { Fail "Install the Core first." @("Install.bat > 1 (Core).") }
 if ($Backend -eq "rocm") { [void](Use-HipPath) }
-$server = Join-Path $BinDir "llama-server.exe"
-$model  = Join-Path $ModelDir $ModelFile
 if (Test-PortBusy $LlamaPort) { Fail "The model is running (port $LlamaPort is busy)." @("Close the Start.bat window first: the test needs all the graphics memory.") }
 $port = 8090
-$help = Invoke-Native $server @("--help")
 $out  = Join-Path $LogDir "tune.txt"
+$log  = Join-Path $LogDir "tune-server.log"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
-# test text: code-like lines (similar to what an agent reads)
-$sb = New-Object System.Text.StringBuilder
-$i = 0
-while ($sb.Length -lt 110000) { [void]$sb.AppendLine("function step_$i(state) { const v = state.items[$i % 17] * $i; if (v > $($i*3)) { log('step $i over', v); } return { ...state, total: state.total + v, last: 'step_$i' }; }"); $i++ }
-$long = $sb.ToString()
-$short = $long.Substring(0, 7000)
+# ---------- what can be tested ----------
+# engines: the latest build (engine\<backend>) and any pinned one (engine\<backend>-bNNNNN)
+$engines = @()
+foreach ($d in @(Get-ChildItem $EngineDir -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $Backend -or $_.Name -like "$Backend-b*" })) {
+    $exe = Join-Path $d.FullName "llama-server.exe"
+    if (-not (Test-Path $exe)) { continue }
+    $build = if ($d.Name -eq $Backend) { "" } else { $d.Name.Substring($Backend.Length + 1) }
+    $ver = if (Test-Path (Join-Path $d.FullName "VERSION.txt")) { ((Get-Content (Join-Path $d.FullName "VERSION.txt") -Raw).Trim() -split ' ')[0] } else { "?" }
+    $engines += [pscustomobject]@{ Build = $build; Label = $(if ($build) { $build } else { "latest ($ver)" }); Exe = $exe; Help = (Invoke-Native $exe @("--help")) }
+}
+if (-not $engines.Count) { Fail "No engine found in data\engine." @("Install.bat > 1 (Core).") }
+# models: every complete quant in data\models
+$models = @(Get-ChildItem $ModelDir -Filter "Qwen4-35B-A3B-*.gguf" | Where-Object { $_.Name -notmatch "mtp|mmproj|Dflash" -and (Test-Path "$($_.FullName).done") } |
+            ForEach-Object { [pscustomobject]@{ Quant = ($_.BaseName -replace '^Qwen4-35B-A3B-', ''); File = $_.FullName; GB = [math]::Round($_.Length / 1GB, 1) } })
 
-function Bench($prompt, $n) {
-    $body = @{ prompt = $prompt + "`n// Explain what these functions do:`n"; n_predict = $n; cache_prompt = $false; temperature = 1.0; top_p = 0.95; top_k = 20 } | ConvertTo-Json
-    $r = Invoke-RestMethod "http://127.0.0.1:$port/completion" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 3600
-    return $r.timings
+if ($DraftsOnly) {
+    $engines = @($engines | Where-Object { $_.Build -eq $EngineBuild })
+    $models  = @($models | Where-Object { $_.Quant -eq $Quant })
 }
 
-$base = @("-m", $model, "-c", "65536", "-fa", "on", "--jinja", "--host", "127.0.0.1", "--port", $port, "-np", "1")
-if ($Threads) { $base += @("-t", $Threads) }
-if ($help -match "--fit") { $base += @("--fit", "on") } else { $base += @("-ngl", "999", "--n-cpu-moe", $NCpuMoe) }
-if ($help -match "--load-mode") { $base += @("--load-mode", "none") }
 # the DFlash2 drafter is small (~0.4 GB): fetch it so it can be tested
 $dfPath = Join-Path $ModelDir $DFlashFile
-if ($help -match "draft-dflash2" -and -not (Test-Path "$dfPath.done")) {
+if (@($engines | Where-Object { $_.Help -match "draft-dflash2" }).Count -and -not (Test-Path "$dfPath.done")) {
     Step "Downloading the DFlash2 drafter (~0.4 GB) to test it"
     curl.exe -L --fail --retry 3 -C - -o $dfPath (Get-DraftUrl "dflash2")
     if ($LASTEXITCODE -eq 0) { New-Item -ItemType File -Force -Path "$dfPath.done" | Out-Null } else { Warn "download failed - DFlash2 not tested" }
 }
 
-function Try-Config($name, $ub, $kv, [string]$draft = "none", [int]$n = 0) {
-    Step "Testing: $name"
-    $a = $base + @("-b", ([math]::Max(2048, $ub)), "-ub", $ub, "-ctk", $kv, "-ctv", $kv)
+# ---------- test text: code-like lines, like what an agent reads ----------
+$sb = New-Object System.Text.StringBuilder
+$i = 0
+while ($sb.Length -lt 170000) { [void]$sb.AppendLine("function step_$i(state) { const v = state.items[$i % 17] * $i; if (v > $($i*3)) { log('step $i over', v); } return { ...state, total: state.total + v, last: 'step_$i' }; }"); $i++ }
+$bigText = $sb.ToString()
+$smallText = $bigText.Substring(0, 6000)
+$newText = "`n// New file to review:`n" + $bigText.Substring(0, 9000)
+
+function Post($body) { Invoke-RestMethod "http://127.0.0.1:$port/completion" -Method Post -ContentType "application/json" -Body ($body | ConvertTo-Json) -TimeoutSec 3600 }
+function Bench {
+    $q = "`n// Explain what these functions do, then suggest improvements:`n"
+    $samp = @{ temperature = $Temp; top_p = $TopP; top_k = $TopK }
+    [void](Post (@{ prompt = "warm up"; n_predict = 8 } + $samp))
+    $s = (Post (@{ prompt = $smallText + $q; n_predict = 256; cache_prompt = $false } + $samp)).timings
+    # agent step late in a session: a big cached context, then new input arrives and a reply is written
+    [void](Post (@{ prompt = $bigText; n_predict = 1; cache_prompt = $true } + $samp))
+    $l = (Post (@{ prompt = $bigText + $newText + $q; n_predict = 600; cache_prompt = $true } + $samp)).timings
+    return @($s, $l)
+}
+
+$base = @("-c", "65536", "-fa", "on", "--jinja", "--host", "127.0.0.1", "--port", $port, "-np", "1",
+          "-b", ([math]::Max(2048, [int]$UBatch)), "-ub", $UBatch, "-ctk", $KvType, "-ctv", $KvType)
+if ($Threads) { $base += @("-t", $Threads) }
+if ($CtxCheckpoints -gt 0) { $base += @("--ctx-checkpoints", $CtxCheckpoints) }
+
+function Try-Config($eng, $mdl, [string[]]$extra, [string]$draft, [int]$n, [string]$label) {
+    Step "Testing: $label"
+    $a = @("-m", $mdl.File) + $base
+    if ($eng.Help -match "--fit") { $a += @("--fit", "on") } else { $a += @("-ngl", "999", "--n-cpu-moe", $NCpuMoe) }
+    if ($eng.Help -match "--load-mode") { $a += @("--load-mode", "none") }
+    $a += $extra
     if ($draft -ne "none") {
-        $d = @(Get-DraftArgs $draft $n $help)
-        if (-not $d.Count) { Info "skipped ($draft not available in this engine/model folder)"; return $null }
+        $d = @(Get-DraftArgs $draft $n $eng.Help)
+        if (-not $d.Count) { Info "skipped ($draft not available with this engine)"; return $null }
         $a += $d
     }
-    $log = Join-Path $LogDir "tune-server.log"   # (data\logs)
-    $p = Start-Process -FilePath $server -ArgumentList ($a | ForEach-Object { if ("$_" -match '\s') { "`"$_`"" } else { "$_" } }) -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $LogDir "tune-server.out.log")
+    $p = Start-Process -FilePath $eng.Exe -ArgumentList ($a | ForEach-Object { if ("$_" -match '\s') { "`"$_`"" } else { "$_" } }) -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $LogDir "tune-server.out.log")
     try {
         $ok = $false
         for ($k = 0; $k -lt 300; $k++) {
@@ -62,59 +91,71 @@ function Try-Config($name, $ub, $kv, [string]$draft = "none", [int]$n = 0) {
             try { if ((Invoke-RestMethod "http://127.0.0.1:$port/health" -TimeoutSec 2).status -eq "ok") { $ok = $true; break } } catch {}
         }
         if (-not $ok) { Warn "didn't start (see data\logs\tune-server.log) - skipped"; return $null }
-        [void](Bench "warm up" 8)
-        $s = Bench $short 200
-        $l = Bench $long 200
+        $s, $l = Bench
         $res = [pscustomobject]@{
-            Name = $name; UBatch = $ub; Kv = $kv; Draft = $draft; N = $n
-            ShortRead = [math]::Round($s.prompt_per_second); ShortGen = [math]::Round($s.predicted_per_second, 1)
-            LongTokens = $l.prompt_n; LongRead = [math]::Round($l.prompt_per_second); LongGen = [math]::Round($l.predicted_per_second, 1)
+            Name = $label; Engine = $eng.Build; Quant = $mdl.Quant; GB = $mdl.GB; Args = $extra; Draft = $draft; N = $n
+            ChatWrite = [math]::Round($s.predicted_per_second, 1)
+            Read      = [math]::Round($l.prompt_per_second)
+            AgentWrite = [math]::Round($l.predicted_per_second, 1)
         }
-        # score = seconds for a typical agent step late in a session: read 30k tokens + write 400
-        $res | Add-Member Score ([math]::Round(30000 / [math]::Max(1, $l.prompt_per_second) + 400 / [math]::Max(0.1, $l.predicted_per_second), 1))
-        Ok ("read {0} t/s, write {1} t/s (short) | read {2} t/s, write {3} t/s at {4:N0} tokens -> {5} s per agent step" -f $res.ShortRead, $res.ShortGen, $res.LongRead, $res.LongGen, $res.LongTokens, $res.Score)
+        # score = seconds for a typical agent step at ~50k context: read 3,000 new tokens + write 800
+        $res | Add-Member Score ([math]::Round(3000 / [math]::Max(1, $l.prompt_per_second) + 800 / [math]::Max(0.1, $l.predicted_per_second), 1))
+        Ok ("chat write {0} t/s | at ~50k: read {1} t/s, write {2} t/s -> {3} s per agent step" -f $res.ChatWrite, $res.Read, $res.AgentWrite, $res.Score)
         return $res
     } catch { Warn "test failed: $($_.Exception.Message)"; return $null }
-    finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3 } }
+    finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 4 } }
 }
 
-Write-Host "    This runs the model several times with different settings (~20-30 min)." -ForegroundColor Cyan
+$nPlain = $engines.Count * $models.Count + @($engines | Where-Object { $_.Help -match "--moe-cache-cpu-share" }).Count * $models.Count
+Write-Host ("    {0} engine build(s) x {1} model size(s) + helpers: about {2} min. Results: data\logs\tune.txt" -f $engines.Count, $models.Count, (3 * ($nPlain + 6))) -ForegroundColor Cyan
+
+# ---------- 1. engine x model, plain ----------
 $results = @()
-if ($DraftsOnly) {
-    $r = Try-Config "batch $UBatch, KV $KvType (no draft)" $UBatch $KvType; if ($r) { $results += $r }
-} else {
-    foreach ($ub in 512, 1024, 2048) { $r = Try-Config "batch $ub, KV q8_0" $ub "q8_0"; if ($r) { $results += $r } }
-    if (-not $results.Count) { Fail "No configuration started." (Explain-ServerLog (Join-Path $LogDir "tune-server.log")) }
-    $best = $results | Sort-Object Score | Select-Object -First 1
-    $r = Try-Config "batch $($best.UBatch), KV f16" $best.UBatch "f16"; if ($r) { $results += $r }
+foreach ($e in $engines) {
+    foreach ($m in $models) {
+        $r = Try-Config $e $m @() "none" 0 "$($e.Label) · $($m.Quant)"; if ($r) { $results += $r }
+        if ($e.Help -match "--moe-cache-cpu-share" -and -not $Quick) {
+            $r = Try-Config $e $m @("--moe-cache-cpu-share", "1") "none" 0 "$($e.Label) · $($m.Quant) · experts on CPU"; if ($r) { $results += $r }
+        }
+    }
 }
-if (-not $results.Count) { Fail "No configuration started." (Explain-ServerLog (Join-Path $LogDir "tune-server.log")) }
+if (-not $results.Count) { Fail "No configuration started." (Explain-ServerLog $log) }
 $best = $results | Sort-Object Score | Select-Object -First 1
-# draft helpers on top of the best plain settings (they only change writing speed)
-if (Test-Path (Join-Path $ModelDir $MtpFile)) { $r = Try-Config "$($best.Name -replace ' \(no draft\)', ''), MTP x3" $best.UBatch $best.Kv "mtp" 3; if ($r) { $results += $r } }
-else { Info "MTP not tested (its file isn't downloaded)" }
+$bestEng = $engines | Where-Object { $_.Build -eq $best.Engine } | Select-Object -First 1
+$bestMdl = $models | Where-Object { $_.Quant -eq $best.Quant } | Select-Object -First 1
+
+# ---------- 2. guess-ahead helpers on the best plain setup (and DFlash2 on an engine that has it) ----------
+if (Test-Path (Join-Path $ModelDir $MtpFile)) { $r = Try-Config $bestEng $bestMdl $best.Args "mtp" 3 "$($best.Name) · MTP x3"; if ($r) { $results += $r } }
 if (Test-Path "$dfPath.done") {
-    foreach ($n in 2, 3, 4, 7) { $r = Try-Config "batch $($best.UBatch), KV $($best.Kv), DFlash2 x$n" $best.UBatch $best.Kv "dflash2" $n; if ($r) { $results += $r } }
-} elseif ($help -notmatch "draft-dflash2") { Info "DFlash2 not tested: this engine is too old - Install.bat > 4 (Update), then Tune again" }
+    $dfEng = if ($bestEng.Help -match "draft-dflash2") { $bestEng } else { $engines | Where-Object { $_.Help -match "draft-dflash2" } | Select-Object -First 1 }
+    if ($dfEng) {
+        $dfArgs = if ($dfEng -eq $bestEng) { $best.Args } else { @() }
+        foreach ($n in $(if ($Quick) { @(3, 4) } else { @(2, 3, 4, 7) })) {
+            $r = Try-Config $dfEng $bestMdl $dfArgs "dflash2" $n "$($dfEng.Label) · $($bestMdl.Quant) · DFlash2 x$n"; if ($r) { $results += $r }
+        }
+    }
+} elseif (-not @($engines | Where-Object { $_.Help -match "draft-dflash2" }).Count) { Info "DFlash2 not tested: needs a recent engine (Install.bat > 4 Update)" }
 $best = $results | Sort-Object Score | Select-Object -First 1
 
-$table = $results | Sort-Object Score | Format-Table Name, ShortGen, LongGen, LongRead, Score -AutoSize | Out-String
-$report = "Tune results $(Get-Date)`n(read/write = tokens per second; Score = seconds per agent step late in a session, lower is better)`n$table`nBest: $($best.Name)"
+# ---------- report ----------
+$table = $results | Sort-Object Score | Format-Table @{ n = "Setup"; e = { $_.Name } }, @{ n = "Chat write"; e = { $_.ChatWrite } }, @{ n = "Read @50k"; e = { $_.Read } }, @{ n = "Write @50k"; e = { $_.AgentWrite } }, @{ n = "s/step"; e = { $_.Score } } -AutoSize | Out-String
+$report = "Tune results $(Get-Date)`n(tokens per second; s/step = seconds for a typical agent step at ~50k context: read 3k + write 800, lower is better)`n$table`nBest: $($best.Name)"
 [IO.File]::WriteAllText($out, $report)
 Write-Host $report
-Info "Saved to data\logs\tune.txt"
+if ($best.Quant -ne $Quant) { Info "Note: a smaller model file writes faster but is slightly less precise ($($best.Quant) vs $Quant)." }
 
-$ans = Read-Host "Save '$($best.Name)' in config.ps1? (Y/N)"
-if ($ans -match '^[Yy]') {
-    $cfgPath = $ConfigFile
-    $cfg = Get-Content $cfgPath -Raw
-    $set = @{ "UBatch" = "$($best.UBatch)"; "KvType" = "`"$($best.Kv)`""; "Draft" = "`"$($best.Draft)`"" }
+$ans = Read-Host "Use '$($best.Name)' from now on? (Y/N)"
+if ($ans -match '^[YyOo]') {
+    $cfg = Get-Content $ConfigFile -Raw
+    $argText = "@(" + (($best.Args | ForEach-Object { '"' + $_ + '"' }) -join ", ") + ")"
+    $set = [ordered]@{ "EngineBuild" = "`"$($best.Engine)`""; "Quant" = "`"$($best.Quant)`""; "ModelGB" = "$(($models | Where-Object { $_.Quant -eq $best.Quant }).GB)"
+                       "EngineArgs" = $argText; "Draft" = "`"$($best.Draft)`"" }
     if ($best.Draft -ne "none") { $set["DraftN"] = "$($best.N)" }
     foreach ($k in $set.Keys) {
         $v = $set[$k]
-        if ($cfg -match "(?m)^\`$$k\s*=") { $cfg = [regex]::Replace($cfg, "(?m)^(\`$$k\s*=\s*)[^#\r\n]+?(\s*(#.*)?)$", { param($m) $m.Groups[1].Value + $v + $m.Groups[2].Value }) }
+        if ($cfg -match "(?m)^\`$$k\s*=") { $cfg = [regex]::Replace($cfg, "(?m)^(\`$$k\s*=\s*)(@\([^\r\n]*?\)|[^#\r\n]+?)(\s*(#.*)?)$", { param($m) $m.Groups[1].Value + $v + $m.Groups[3].Value }) }
         else { $cfg = $cfg.TrimEnd() + "`r`n`$$k = $v`r`n" }
     }
-    [IO.File]::WriteAllText($cfgPath, $cfg, (New-Object System.Text.UTF8Encoding $true))
+    Save-Text $ConfigFile $cfg -Bom
     Ok "Saved - restart Start.bat to use it"
 }
