@@ -70,8 +70,8 @@ $webuiLog  = Join-Path $LogDir "openwebui.out.log"
 # ---------- model server ----------
 $events = New-Object System.Collections.Generic.List[object]
 function Note([string]$text, [string]$color = "Gray") { $events.Add(@((Get-Date -Format "HH:mm"), $text, $color)); while ($events.Count -gt 7) { $events.RemoveAt(0) } }
-# saved conversation state: one file per context size (a state saved with another size can crash the engine)
-$kvName = "last-$Context.bin"
+# saved conversation state: one file per model size and context size (another one can crash the engine)
+$kvName = "last-$Quant-$Context.bin"      # per model size too: a state saved by another model file is useless
 $kvBody = '{"filename":"' + $kvName + '"}'
 $kvFlag = Join-Path $KvDir "restoring.flag"
 function Save-Kv {
