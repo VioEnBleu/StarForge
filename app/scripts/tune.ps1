@@ -1,9 +1,10 @@
 ﻿# ============================================================
 #  Starforge - Tune: measures which engine settings are fastest on THIS PC
-#  Tries a few batch sizes, KV cache types and MTP, with a short and a long prompt,
+#  Tries a few batch sizes, KV cache types and draft helpers (MTP, DFlash2 with several N), with a short and a long prompt,
 #  then offers to save the winner in config.ps1. Takes ~20-30 min. Close Start.bat first.
 #  (Your graphics card and RAM are busy during the test: don't game meanwhile.)
 # ============================================================
+param([switch]$DraftsOnly)    # -DraftsOnly: keep batch/KV from config.ps1, only test the draft helpers
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 $Host.UI.RawUI.WindowTitle = "Starforge - tune"
@@ -26,7 +27,7 @@ $long = $sb.ToString()
 $short = $long.Substring(0, 7000)
 
 function Bench($prompt, $n) {
-    $body = @{ prompt = $prompt + "`n// Explain what these functions do:`n"; n_predict = $n; cache_prompt = $false; temperature = 0.7 } | ConvertTo-Json
+    $body = @{ prompt = $prompt + "`n// Explain what these functions do:`n"; n_predict = $n; cache_prompt = $false; temperature = 1.0; top_p = 0.95; top_k = 20 } | ConvertTo-Json
     $r = Invoke-RestMethod "http://127.0.0.1:$port/completion" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 3600
     return $r.timings
 }
@@ -35,13 +36,22 @@ $base = @("-m", $model, "-c", "65536", "-fa", "on", "--jinja", "--host", "127.0.
 if ($Threads) { $base += @("-t", $Threads) }
 if ($help -match "--fit") { $base += @("--fit", "on") } else { $base += @("-ngl", "999", "--n-cpu-moe", $NCpuMoe) }
 if ($help -match "--load-mode") { $base += @("--load-mode", "none") }
-$mtpPath = Join-Path $ModelDir $MtpFile
-$canMtp = (Test-Path $mtpPath) -and ($help -match "draft-mtp")
+# the DFlash2 drafter is small (~0.4 GB): fetch it so it can be tested
+$dfPath = Join-Path $ModelDir $DFlashFile
+if ($help -match "draft-dflash2" -and -not (Test-Path "$dfPath.done")) {
+    Step "Downloading the DFlash2 drafter (~0.4 GB) to test it"
+    curl.exe -L --fail --retry 3 -C - -o $dfPath (Get-DraftUrl "dflash2")
+    if ($LASTEXITCODE -eq 0) { New-Item -ItemType File -Force -Path "$dfPath.done" | Out-Null } else { Warn "download failed - DFlash2 not tested" }
+}
 
-function Try-Config($name, $ub, $kv, [bool]$mtp) {
+function Try-Config($name, $ub, $kv, [string]$draft = "none", [int]$n = 0) {
     Step "Testing: $name"
     $a = $base + @("-b", ([math]::Max(2048, $ub)), "-ub", $ub, "-ctk", $kv, "-ctv", $kv)
-    if ($mtp) { $a += @("-md", $mtpPath, "--spec-type", "draft-mtp", "--spec-draft-n-max", "3") }
+    if ($draft -ne "none") {
+        $d = @(Get-DraftArgs $draft $n $help)
+        if (-not $d.Count) { Info "skipped ($draft not available in this engine/model folder)"; return $null }
+        $a += $d
+    }
     $log = Join-Path $LogDir "tune-server.log"   # (data\logs)
     $p = Start-Process -FilePath $server -ArgumentList ($a | ForEach-Object { if ("$_" -match '\s') { "`"$_`"" } else { "$_" } }) -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput (Join-Path $LogDir "tune-server.out.log")
     try {
@@ -56,7 +66,7 @@ function Try-Config($name, $ub, $kv, [bool]$mtp) {
         $s = Bench $short 200
         $l = Bench $long 200
         $res = [pscustomobject]@{
-            Name = $name; UBatch = $ub; Kv = $kv; Mtp = $mtp
+            Name = $name; UBatch = $ub; Kv = $kv; Draft = $draft; N = $n
             ShortRead = [math]::Round($s.prompt_per_second); ShortGen = [math]::Round($s.predicted_per_second, 1)
             LongTokens = $l.prompt_n; LongRead = [math]::Round($l.prompt_per_second); LongGen = [math]::Round($l.predicted_per_second, 1)
         }
@@ -70,16 +80,25 @@ function Try-Config($name, $ub, $kv, [bool]$mtp) {
 
 Write-Host "    This runs the model several times with different settings (~20-30 min)." -ForegroundColor Cyan
 $results = @()
-foreach ($ub in 512, 1024, 2048) { $r = Try-Config "batch $ub, KV q8_0" $ub "q8_0" $false; if ($r) { $results += $r } }
+if ($DraftsOnly) {
+    $r = Try-Config "batch $UBatch, KV $KvType (no draft)" $UBatch $KvType; if ($r) { $results += $r }
+} else {
+    foreach ($ub in 512, 1024, 2048) { $r = Try-Config "batch $ub, KV q8_0" $ub "q8_0"; if ($r) { $results += $r } }
+    if (-not $results.Count) { Fail "No configuration started." (Explain-ServerLog (Join-Path $LogDir "tune-server.log")) }
+    $best = $results | Sort-Object Score | Select-Object -First 1
+    $r = Try-Config "batch $($best.UBatch), KV f16" $best.UBatch "f16"; if ($r) { $results += $r }
+}
 if (-not $results.Count) { Fail "No configuration started." (Explain-ServerLog (Join-Path $LogDir "tune-server.log")) }
 $best = $results | Sort-Object Score | Select-Object -First 1
-$r = Try-Config "batch $($best.UBatch), KV f16" $best.UBatch "f16" $false; if ($r) { $results += $r }
-$best = $results | Sort-Object Score | Select-Object -First 1
-if ($canMtp) { $r = Try-Config "batch $($best.UBatch), KV $($best.Kv), MTP" $best.UBatch $best.Kv $true; if ($r) { $results += $r } }
-else { Info "MTP test skipped (no $MtpFile or this llama.cpp has no MTP)" }
+# draft helpers on top of the best plain settings (they only change writing speed)
+if (Test-Path (Join-Path $ModelDir $MtpFile)) { $r = Try-Config "$($best.Name -replace ' \(no draft\)', ''), MTP x3" $best.UBatch $best.Kv "mtp" 3; if ($r) { $results += $r } }
+else { Info "MTP not tested (its file isn't downloaded)" }
+if (Test-Path "$dfPath.done") {
+    foreach ($n in 2, 3, 4, 7) { $r = Try-Config "batch $($best.UBatch), KV $($best.Kv), DFlash2 x$n" $best.UBatch $best.Kv "dflash2" $n; if ($r) { $results += $r } }
+} elseif ($help -notmatch "draft-dflash2") { Info "DFlash2 not tested: this engine is too old - Install.bat > 4 (Update), then Tune again" }
 $best = $results | Sort-Object Score | Select-Object -First 1
 
-$table = $results | Sort-Object Score | Format-Table Name, ShortRead, ShortGen, LongRead, LongGen, Score -AutoSize | Out-String
+$table = $results | Sort-Object Score | Format-Table Name, ShortGen, LongGen, LongRead, Score -AutoSize | Out-String
 $report = "Tune results $(Get-Date)`n(read/write = tokens per second; Score = seconds per agent step late in a session, lower is better)`n$table`nBest: $($best.Name)"
 [IO.File]::WriteAllText($out, $report)
 Write-Host $report
@@ -89,7 +108,8 @@ $ans = Read-Host "Save '$($best.Name)' in config.ps1? (Y/N)"
 if ($ans -match '^[Yy]') {
     $cfgPath = $ConfigFile
     $cfg = Get-Content $cfgPath -Raw
-    $set = @{ "UBatch" = "$($best.UBatch)"; "KvType" = "`"$($best.Kv)`""; "UseMTP" = $(if ($best.Mtp) { '$true' } else { '$false' }) }
+    $set = @{ "UBatch" = "$($best.UBatch)"; "KvType" = "`"$($best.Kv)`""; "Draft" = "`"$($best.Draft)`"" }
+    if ($best.Draft -ne "none") { $set["DraftN"] = "$($best.N)" }
     foreach ($k in $set.Keys) {
         $v = $set[$k]
         if ($cfg -match "(?m)^\`$$k\s*=") { $cfg = [regex]::Replace($cfg, "(?m)^(\`$$k\s*=\s*)[^#\r\n]+?(\s*(#.*)?)$", { param($m) $m.Groups[1].Value + $v + $m.Groups[2].Value }) }

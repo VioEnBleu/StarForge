@@ -132,12 +132,14 @@ elseif ($Backend -ne "cpu") { Warn "The engine can't see a graphics card - it wi
 if (-not $SkipModel) {
     Step "Model: $Quant ($ModelGB GB) - the long part, it resumes if interrupted"
     $headers = @(); if ($env:HF_TOKEN) { $headers = @("-H", "Authorization: Bearer $env:HF_TOKEN") }
-    $files = @($ModelFile); if ($UseVision) { $files += $MmprojFile }; if ($UseMTP) { $files += $MtpFile }
+    $files = @($ModelFile); if ($UseVision) { $files += $MmprojFile }
+    if ($Draft -eq "mtp") { $files += $MtpFile } elseif ($Draft -eq "dflash2") { $files += $DFlashFile }
     foreach ($f in $files) {
         $out = Join-Path $ModelDir $f
         if (Test-Path "$out.done") { Ok "$f already here"; continue }
         Info $f
-        curl.exe -L --fail --retry 5 --retry-delay 5 -C - @headers -o $out "https://huggingface.co/$HfRepo/resolve/main/$f"
+        $url = if ($f -eq $DFlashFile) { Get-DraftUrl "dflash2" } else { "https://huggingface.co/$HfRepo/resolve/main/$f" }
+        curl.exe -L --fail --retry 5 --retry-delay 5 -C - @headers -o $out $url
         $code = $LASTEXITCODE
         if ($code -ne 0) {
             $why = switch ($code) {

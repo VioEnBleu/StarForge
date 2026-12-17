@@ -92,13 +92,13 @@ if ($tooSmall) {
 }
 
 # ---------- keep the user's own choices from the previous config ----------
-$keep = @{ Dash = "cockpit"; Name = "Qwen4 Uncensored"; Allowed = @('(Join-Path $Root "workspace")'); Roots = @(); UBatch = 1024; Kv = "q8_0"; Mtp = '$false'; Effort = "high" }
+$keep = @{ Dash = "cockpit"; Name = "Qwen4 Uncensored"; Allowed = @('(Join-Path $Root "workspace")'); Roots = @(); UBatch = 1024; Kv = "q8_0"; Draft = "none"; DraftN = 4; Effort = "high" }
 if ($HasConfig) {
     $keep.Name = $ModelName; $keep.Dash = $Dashboard
     $keep.Allowed = @($AllowedFolders | ForEach-Object { if ($_ -eq $Workspace) { '(Join-Path $Root "workspace")' } else { '"' + $_ + '"' } })
     $keep.Roots = @($ProjectRoots | ForEach-Object { '"' + $_ + '"' })
     $keep.UBatch = $UBatch; $keep.Kv = $KvType; $keep.Effort = $ReasoningEffort
-    $keep.Mtp = if ($UseMTP) { '$true' } else { '$false' }
+    $keep.Draft = $Draft; $keep.DraftN = $DraftN
     Copy-Item $ConfigFile "$ConfigFile.bak" -Force
 }
 $allowedBlock = ($keep.Allowed | ForEach-Object { "    $_" }) -join "`r`n"
@@ -137,7 +137,8 @@ $content = @"
 # --- Speed (Install > Tune measures the best values for this PC) ---
 `$UBatch      = $($keep.UBatch)          # prompt-reading batch size: 512 / 1024 / 2048
 `$KvType      = "$($keep.Kv)"        # q8_0 (half size) or f16
-`$UseMTP      = $($keep.Mtp)        # draft heads: faster on some PCs, slower on others
+`$Draft       = "$($keep.Draft)"        # guess-ahead helper: none | mtp | dflash2 (faster on some PCs, slower on others)
+`$DraftN      = $($keep.DraftN)             # words it guesses per step
 `$ReasoningEffort = "$($keep.Effort)"    # how much it thinks before answering: xhigh | high | low | off
 `$CtxCheckpoints = 32         # saved points in a chat: an edited message only re-reads from the nearest one
 `$NCpuMoe     = $([int][math]::Max(0, [math]::Min(40, [math]::Ceiling(40 * (1 - $onGpu)))))           # only for old engines without automatic memory split

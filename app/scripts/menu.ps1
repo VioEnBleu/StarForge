@@ -32,7 +32,7 @@ while ($true) {
     Write-Host ""
     Write-Host "   MAINTAIN" -ForegroundColor Magenta
     Item "4" "Update"     "update everything that's installed"
-    Item "5" "Tune"       "measure the fastest settings for this PC (~25 min)"
+    Item "5" "Tune"       "measure the fastest settings for this PC"
     Item "6" "Folders"    "choose which folders the AI may read and write"
     Item "7" "Hardware"   "detect again after changing GPU or RAM"
     Item "8" "Doctor"     "something's wrong? find out what"
@@ -57,7 +57,12 @@ while ($true) {
             if ($extras) { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-extras.ps1") }
             Write-Host ""; Read-Host "  Press Enter to go back to the menu" | Out-Null
         }
-        "5" { if (-not $core) { Write-Host "   Install the Core first (1)." -ForegroundColor Yellow; Start-Sleep 2 } else { Run-Script "tune.ps1" } }
+        "5" {
+            if (-not $core) { Write-Host "   Install the Core first (1)." -ForegroundColor Yellow; Start-Sleep 2; break }
+            Write-Host "   [1] full tune (~40 min)   [2] only the guess-ahead helpers MTP / DFlash2 (~15 min)" -ForegroundColor Cyan
+            $t = (Read-Host "   Choice").Trim()
+            if ($t -eq "2") { Run-Script "tune.ps1" @("-DraftsOnly") } elseif ($t -eq "1") { Run-Script "tune.ps1" }
+        }
         "6" { if (-not $HasConfig) { Write-Host "   Install the Core first (1)." -ForegroundColor Yellow; Start-Sleep 2 } else { Run-Script "folders.ps1" } }
         "7" { Run-Script "detect.ps1" @("-Force"); }
         "8" { Run-Script "doctor.ps1" }

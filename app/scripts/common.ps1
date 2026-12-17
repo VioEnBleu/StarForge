@@ -51,6 +51,36 @@ if (-not $HfRepo)          { $HfRepo = "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF"
 if ($Quant -and -not $ModelFile) { $ModelFile = "Qwen4-35B-A3B-$Quant.gguf" }
 if (-not $MmprojFile)      { $MmprojFile = "mmproj-Qwen4-35B-A3B-BF16.gguf" }
 if (-not $MtpFile)         { $MtpFile = "mtp-Qwen4-35B-A3B-Q8_0.gguf" }
+if (-not $DFlashFile)      { $DFlashFile = "Qwen4-35B-A3B-Dflash2-Q8_0.gguf" }    # in the model repo's dflash2/ folder
+# speculative decoding ("draft"): a small helper guesses the next words, the model checks them in one go
+if (-not $Draft)           { $Draft = if ($UseMTP) { "mtp" } else { "none" } }  # none | mtp | dflash2
+if (-not $DraftN)          { $DraftN = if ($Draft -eq "dflash2") { 4 } else { 3 } }  # words guessed per step
+
+# llama-server arguments for the chosen draft ($help = the engine's --help text); empty = no draft
+function Get-DraftArgs([string]$kind, [int]$n, [string]$help) {
+    switch ($kind) {
+        "mtp" {
+            $f = Join-Path $ModelDir $MtpFile
+            if ((Test-Path $f) -and $help -match "draft-mtp") { return @("-md", $f, "--spec-type", "draft-mtp", "--spec-draft-n-max", $n) }
+        }
+        "dflash2" {
+            $f = Join-Path $ModelDir $DFlashFile
+            if ((Test-Path $f) -and $help -match "draft-dflash2") {
+                $a = @("-md", $f, "--spec-type", "draft-dflash2", "--spec-draft-n-max", $n)
+                if ($help -match "-ctkd") { $a += @("-ctkd", "f16", "-ctvd", "f16") }   # the drafter wants an unquantized cache
+                return $a
+            }
+        }
+    }
+    return @()
+}
+function Get-DraftUrl([string]$kind) {
+    switch ($kind) {
+        "mtp"     { return "https://huggingface.co/$HfRepo/resolve/main/$MtpFile" }
+        "dflash2" { return "https://huggingface.co/$HfRepo/resolve/main/dflash2/$DFlashFile" }
+    }
+    return $null
+}
 if ($null -eq $Temp)       { $Temp = 1.0 }
 if ($null -eq $TopP)       { $TopP = 0.95 }
 if ($null -eq $TopK)       { $TopK = 20 }

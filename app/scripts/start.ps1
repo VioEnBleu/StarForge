@@ -48,9 +48,10 @@ if (Has "--load-mode") { $srvArgs += @("--load-mode", "none") }      # experts i
 if ($DropOldThinking -and (Has "--no-reasoning-preserve")) { $srvArgs += @("--no-reasoning-preserve") }
 if ((Has "--chat-template-kwargs") -and $ReasoningEffort -ne "high") { $srvArgs += @("--chat-template-kwargs", ('{\"reasoning_effort\":\"' + $ReasoningEffort + '\"}')) }
 if ($UseVision -and (Test-Path (Join-Path $ModelDir $MmprojFile))) { $srvArgs += @("--mmproj", (Join-Path $ModelDir $MmprojFile)) }
-$mtpArgs = @()
-if ($UseMTP -and $Slots -eq 1 -and (Test-Path (Join-Path $ModelDir $MtpFile)) -and (Has "draft-mtp")) {
-    $mtpArgs = @("-md", (Join-Path $ModelDir $MtpFile), "--spec-type", "draft-mtp", "--spec-draft-n-max", "3")
+$mtpArgs = @()          # draft (speculative decoding) arguments: MTP or DFlash2, see $Draft in config.ps1
+if ($Draft -ne "none" -and $Slots -eq 1) {
+    $mtpArgs = @(Get-DraftArgs $Draft $DraftN $help)
+    if (-not $mtpArgs.Count) { Warn "`$Draft = $Draft but its file or engine support is missing - Install.bat > 4 (Update). Running without it." }
 }
 
 # ---------- logs: keep the previous runs (data\logs\old\<date-time>, last 10) ----------
@@ -110,10 +111,10 @@ function Start-Model([switch]$NoMtp, [switch]$Quiet) {
     return $null
 }
 
-Step "Engine: $Backend · $Quant · $Context tokens · batch $UBatch · thinking $ReasoningEffort$(if ($mtpArgs.Count) { ' · MTP' })"
+Step "Engine: $Backend · $Quant · $Context tokens · batch $UBatch · thinking $ReasoningEffort$(if ($mtpArgs.Count) { " · draft $Draft x$DraftN" })"
 $srv = Start-Model
 if (-not $srv -and $mtpArgs.Count) {
-    Warn "Didn't start with MTP - retrying without it (set `$UseMTP = `$false in config.ps1 to skip this)."
+    Warn "Didn't start with the $Draft draft - retrying without it (set `$Draft = ""none"" in config.ps1 to skip this)."
     $mtpArgs = @(); $srv = Start-Model -NoMtp
 }
 if (-not $srv) {
