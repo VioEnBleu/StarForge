@@ -7,6 +7,8 @@
 
 - **DFlash2 guess-ahead helper** (speculative decoding) next to MTP: `$Draft = "none" | "mtp" | "dflash2"` and `$DraftN` (words guessed per step) in config.ps1. **Tune** now downloads the small DFlash2 drafter (~0.4 GB) and measures it at N = 2, 3, 4 and 7 against plain decoding, then saves the winner. Tune can also run the helpers only (~15 min). Needs a recent engine: Install > Update.
 
+- `$EngineBuild` (stay on a given llama.cpp build) and `$EngineArgs` (extra engine arguments) in config.ps1.
+
 ### Fixed
 - Closing the Start window no longer looks like a model crash (it used to start reloading the model while shutting down, and split the log in two).
 - Cockpit: characters that showed as empty boxes in the classic Windows console (gauge bars, speed graphs, panel icons, activity wave) now use glyphs every console font has.
