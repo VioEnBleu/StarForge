@@ -85,6 +85,8 @@ if ($null -eq $Temp)       { $Temp = 1.0 }
 if ($null -eq $TopP)       { $TopP = 0.95 }
 if ($null -eq $TopK)       { $TopK = 20 }
 if ($null -eq $AllowedFolders) { $AllowedFolders = @() }
+if ($null -eq $EngineArgs)     { $EngineArgs = @() }      # extra llama-server arguments, e.g. @("--moe-cache-cpu-share", "1")
+if ($null -eq $EngineBuild)    { $EngineBuild = "" }      # "" = latest llama.cpp; "b13267" = stay on that build
 if ($null -eq $ProjectRoots)   { $ProjectRoots = @() }
 $BinDir = if ($Backend) { Join-Path $EngineDir $Backend } else { $null }
 $ApiModel = "qwen4-uncensored"        # model id on the local API (OpenCode, Open WebUI, Strix use it)

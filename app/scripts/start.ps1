@@ -48,6 +48,7 @@ if (Has "--load-mode") { $srvArgs += @("--load-mode", "none") }      # experts i
 if ($DropOldThinking -and (Has "--no-reasoning-preserve")) { $srvArgs += @("--no-reasoning-preserve") }
 if ((Has "--chat-template-kwargs") -and $ReasoningEffort -ne "high") { $srvArgs += @("--chat-template-kwargs", ('{\"reasoning_effort\":\"' + $ReasoningEffort + '\"}')) }
 if ($UseVision -and (Test-Path (Join-Path $ModelDir $MmprojFile))) { $srvArgs += @("--mmproj", (Join-Path $ModelDir $MmprojFile)) }
+if ($EngineArgs.Count) { $srvArgs += $EngineArgs }      # your own extra engine arguments (config.ps1)
 $mtpArgs = @()          # draft (speculative decoding) arguments: MTP or DFlash2, see $Draft in config.ps1
 if ($Draft -ne "none" -and $Slots -eq 1) {
     $mtpArgs = @(Get-DraftArgs $Draft $DraftN $help)

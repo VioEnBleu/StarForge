@@ -57,7 +57,10 @@ Ok "$freeGB GB free"
 
 # ---------- 3. Engine (llama.cpp) ----------
 Step "Engine: llama.cpp ($Backend build)"
-try { $releases = @(Invoke-RestMethod "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=40" -Headers @{ "User-Agent" = "starforge" }) }
+# $EngineBuild in config.ps1 pins one build (e.g. when a newer one is slower on your PC)
+$relUrl = if ($EngineBuild) { "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$EngineBuild" } else { "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=40" }
+if ($EngineBuild) { Info "Pinned build: $EngineBuild (`$EngineBuild in config.ps1)" }
+try { $releases = @(Invoke-RestMethod $relUrl -Headers @{ "User-Agent" = "starforge" }) }
 catch {
     if (Test-Path (Join-Path $BinDir "llama-server.exe")) { Warn "Couldn't check for engine updates - keeping the installed one"; $releases = @() }
     else { Fail "Couldn't list llama.cpp releases on GitHub: $($_.Exception.Message)" @("GitHub limits anonymous requests to 60 per hour - wait a bit and retry.", "Check your connection / firewall.") }
