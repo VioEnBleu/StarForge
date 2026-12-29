@@ -139,3 +139,5 @@ Starforge\
 ├─ docs\                                advanced guides
 └─ data\                                everything downloaded: model, engine, chats, logs
 ```
+
+## Co-created by Allie, my local tuned AI
